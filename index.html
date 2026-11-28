@@ -229,6 +229,16 @@ summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:36px;display
 .theme-b[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .sw{display:flex;width:100%;height:26px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
 .sw i{flex:1;display:block}
+/* Poker */
+.pkc{display:inline-block;background:#fff;color:#111;border-radius:6px;padding:4px 6px;margin:2px;font-weight:700;font-size:16px;min-width:34px;text-align:center}
+.pkc.red{color:#c4262e}
+.pkc.back{background:var(--surf2);color:var(--muted)}
+.board{display:flex;flex-wrap:wrap;gap:4px;min-height:34px;align-items:center}
+.pot{font-size:22px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums}
+.pk-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pk-raise{display:flex;gap:6px;align-items:center}
+.pk-raise input{width:110px;padding:8px;border-radius:8px;font-size:16px}
+.pbet{display:block;font-size:12px;color:var(--gold)}
 .build-info{font-size:12px;color:var(--muted);text-align:center;padding:14px 0 6px;font-variant-numeric:tabular-nums}
 .pst-h{font-size:14px;margin:14px 0 0;color:var(--muted)}
 /* Qwixx: Wertungsblatt und Würfel */
@@ -1252,7 +1262,7 @@ function renderHome(){
   <main class="home">
     ${dbWarnHtml()}${msgHtml()}
     ${spotifyHomeControls()}
-    <div class="glist">${cards}</div>
+    <div class="glist">${cards}${pokerCardHtml()}</div>
   </main>`;
 }
 
@@ -1636,6 +1646,7 @@ function render(fromRemote){
     else if (S.gid === 'just') html = renderJust();
     else html = renderRom();
   }
+  else if (S.view === 'poker') html = renderPoker();
   else html = renderHome();
   if (S.view === 'game' && S.plog != null && S.gid === 'w10') html += playerLogHtml();
   // Scroll-Position beibehalten, solange dieselbe Ansicht offen bleibt
@@ -2089,7 +2100,7 @@ function spotifyHomeControls(){
 
 /* ---------- Gemeinsam: Live-Sync über Firebase Realtime Database (REST + Stream) ---------- */
 // Versionsstand: bei jedem neuen Build aktualisiert, damit man die geladene Fassung erkennt
-const APP_VERSION = 'Build 28.11.2026 11:29';
+const APP_VERSION = 'Build 28.11.2026 21:36';
 const SYNC_KEY = 'wuerfelspiel-sync-v1';
 const SYNC_DEFAULT_URL = 'https://spielesammlung-2c47e-default-rtdb.firebaseio.com';
 const SYNC_DEFAULT_ROOM = 'TogetherGames';
@@ -2237,9 +2248,562 @@ function themeHtml(){
   return `<section class="card"><h2>Farbe</h2><div class="hint">Das Schema gilt nur auf diesem Gerät.</div><div class="themes" role="group" aria-label="Farbschema">${btns}</div></section>`;
 }
 
+/* ---------- Poker: Texas Hold'em am Tisch (Datenbank, Dealer-Gerät) ---------- */
+const FB_API_KEY = 'AIzaSyBt1TFFtgP3AJ6NWU3lQT0rnx8NdUrqinY';
+const PK_PREFS_KEY = 'wuerfelspiel-poker-prefs-v1';
+const PK_AUTH_KEY = 'wuerfelspiel-poker-auth-v1';
+const PK_SB = 10, PK_BB = 20, PK_START = 1000, PK_MAX = 9;
+const PK_CATS = ['Hohe Karte', 'Paar', 'Zwei Paare', 'Drilling', 'Straße', 'Farbe', 'Full House', 'Vierling', 'Straight Flush'];
+const PK_RANKS = '23456789TJQKA';
+const PK_SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const PK = { code: '', uid: null, tok: null, exp: 0, table: null, es: null, prevCur: null, dealing: false, myHand: null, audio: null, msg: '' };
+
+function pkBase(){ return (S.sync && S.sync.url) ? S.sync.url : SYNC_DEFAULT_URL; }
+function pkUrl(path){ return pkBase() + '/poker/' + PK.code + '/' + path + '.json'; }
+function pkPrefsLoad(){
+  try { const p = JSON.parse(localStorage.getItem(PK_PREFS_KEY) || 'null'); if (p) { S.pkCode = p.code || ''; S.pkName = p.name || ''; S.pokerIn = !!p.in; } } catch (e) {}
+  if (!S.pkCode) S.pkCode = 'Tisch1';
+  PK.code = S.pkCode;
+}
+function pkPrefsSave(){ try { localStorage.setItem(PK_PREFS_KEY, JSON.stringify({ code: S.pkCode, name: S.pkName, in: !!S.pokerIn })); } catch (e) {} }
+
+// Anonyme Anmeldung: ein Konto pro Gerät, Token wird erneuert
+async function pkAuth(){
+  if (PK.tok && PK.exp - Date.now() > 60000) return PK.tok;
+  try {
+    const saved = JSON.parse(localStorage.getItem(PK_AUTH_KEY) || 'null');
+    if (saved && saved.rt) {
+      const r = await fetch('https://securetoken.googleapis.com/v1/token?key=' + FB_API_KEY, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(saved.rt) });
+      if (r.ok) { const j = await r.json(); return pkSetAuth(j.id_token, j.refresh_token, j.user_id, +j.expires_in); }
+    }
+  } catch (e) {}
+  const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + FB_API_KEY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ returnSecureToken: true }) });
+  if (!r.ok) throw new Error('Anmeldung fehlgeschlagen (HTTP ' + r.status + '). Ist „Anonym“ in Firebase aktiviert?');
+  const j = await r.json();
+  return pkSetAuth(j.idToken, j.refreshToken, j.localId, +j.expiresIn);
+}
+function pkSetAuth(tok, rt, uid, secs){
+  PK.tok = tok; PK.uid = uid; PK.exp = Date.now() + secs * 1000;
+  try { localStorage.setItem(PK_AUTH_KEY, JSON.stringify({ rt, uid })); } catch (e) {}
+  return tok;
+}
+async function pkReq(path, method, body){
+  const tok = await pkAuth();
+  const hasBody = body !== undefined;
+  const r = await fetch(pkUrl(path) + '?auth=' + encodeURIComponent(tok), { method: method || 'GET', headers: hasBody ? { 'Content-Type': 'application/json' } : {}, body: hasBody ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error('Datenbank antwortet mit HTTP ' + r.status + '. Regeln prüfen.');
+  return r.json();
+}
+
+// Listen und Objekte aus Firebase immer als Arrays bzw. Objekte behandeln
+function pkArr(x){ return Array.isArray(x) ? x : (x && typeof x === 'object' ? Object.values(x) : []); }
+function pkObj(x){ return (x && typeof x === 'object' && !Array.isArray(x)) ? x : {}; }
+function pkNorm(t){
+  if (!t || typeof t !== 'object') return null;
+  return Object.assign({}, t, {
+    seats: pkArr(t.seats), board: pkArr(t.board), log: pkArr(t.log),
+    bets: pkObj(t.bets), total: pkObj(t.total), folded: pkObj(t.folded), allin: pkObj(t.allin),
+    acted: pkObj(t.acted), inHand: pkObj(t.inHand), reveal: pkObj(t.reveal),
+    btn: typeof t.btn === 'number' ? t.btn : -1, curBet: t.curBet || 0, lastRaise: t.lastRaise || PK_BB,
+    hand: t.hand || 0, v: t.v || 0
+  });
+}
+async function pkSave(t){ t.v = (t.v || 0) + 1; PK.table = pkNorm(t); await pkReq('table', 'PUT', t); }
+function pkLog(t, text){ t.log = pkArr(t.log).concat([text]).slice(-8); }
+
+// Sitzplätze, Setzrunde, Pot
+function pkSeatIdx(t, uid){ return t.seats.findIndex(s => s.uid === uid); }
+function pkCanAct(t, u){ const i = pkSeatIdx(t, u); return i >= 0 && !!t.inHand[u] && !t.folded[u] && t.seats[i].chips > 0; }
+function pkCanActList(t){ return t.seats.filter(s => pkCanAct(t, s.uid)).map(s => s.uid); }
+function pkNextAct(t, from){
+  const n = t.seats.length;
+  for (let i = 1; i <= n; i++) {
+    const j = ((from + i) % n + n) % n;
+    const u = t.seats[j] && t.seats[j].uid;
+    if (u && pkCanAct(t, u) && (!t.acted[u] || (t.bets[u] || 0) < t.curBet)) return u;
+  }
+  return null;
+}
+function pkPot(t){ return Object.values(t.total || {}).reduce((a, b) => a + (b || 0), 0); }
+function pkBuildPots(t){
+  const rem = {};
+  Object.keys(t.total).forEach(u => { if (t.total[u] > 0) rem[u] = t.total[u]; });
+  const pots = [];
+  for (;;) {
+    const pos = Object.keys(rem).filter(u => rem[u] > 0);
+    if (!pos.length) break;
+    const m = Math.min(...pos.map(u => rem[u]));
+    let amt = 0;
+    pos.forEach(u => { amt += m; rem[u] -= m; });
+    pots.push({ amount: amt, uids: pos.filter(u => t.inHand[u] && !t.folded[u]) });
+  }
+  return pots;
+}
+
+// Kartenlogik
+function pkDeck(){ const d = []; for (const s of 'shdc') for (const r of PK_RANKS) d.push(r + s); return d; }
+function pkShuffle(a){
+  const b = a.slice();
+  for (let i = b.length - 1; i > 0; i--) {
+    const r = new Uint32Array(1); crypto.getRandomValues(r);
+    const j = r[0] % (i + 1);
+    const tmp = b[i]; b[i] = b[j]; b[j] = tmp;
+  }
+  return b;
+}
+function pkEval5(cs){
+  const v = cs.map(c => PK_RANKS.indexOf(c[0]) + 2).sort((a, b) => b - a);
+  const flush = cs.every(c => c[1] === cs[0][1]);
+  const uniq = [...new Set(v)];
+  let straight = 0;
+  if (uniq.length === 5) {
+    if (v[0] - v[4] === 4) straight = v[0];
+    else if (v.join(',') === '14,5,4,3,2') straight = 5;
+  }
+  const cnt = {};
+  v.forEach(x => { cnt[x] = (cnt[x] || 0) + 1; });
+  const groups = Object.keys(cnt).map(Number).sort((a, b) => (cnt[b] - cnt[a]) || (b - a));
+  const gc = groups.map(g => cnt[g]);
+  if (straight && flush) return [8, straight];
+  if (gc[0] === 4) return [7, ...groups];
+  if (gc[0] === 3 && gc[1] === 2) return [6, ...groups];
+  if (flush) return [5, ...v];
+  if (straight) return [4, straight];
+  if (gc[0] === 3) return [3, ...groups];
+  if (gc[0] === 2 && gc[1] === 2) return [2, ...groups];
+  if (gc[0] === 2) return [1, ...groups];
+  return [0, ...v];
+}
+function pkCmp(a, b){
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d; }
+  return 0;
+}
+// Beste 5-Karten-Hand aus allen Karten (2 Hand + bis zu 5 Board)
+function pkBest(cs){
+  let best = null; const n = cs.length;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+    const five = cs.filter((_, i) => i !== a && i !== b);
+    if (five.length !== 5) continue;
+    const sc = pkEval5(five);
+    if (!best || pkCmp(sc, best) > 0) best = sc;
+  }
+  return best || [0];
+}
+
+// Aktionen eines Spielers (nur auf dessen Gerät ausgeführt)
+function pkAdvance(t, idx){
+  const alive = t.seats.filter(s => t.inHand[s.uid] && !t.folded[s.uid]);
+  if (alive.length === 1) {
+    const w = alive[0], pot = pkPot(t);
+    w.chips += pot;
+    t.result = { text: `${w.name} gewinnt ${pot} Chips, alle anderen sind ausgestiegen.`, winners: [{ uid: w.uid, amount: pot }] };
+    pkLog(t, t.result.text);
+    t.total = {}; t.bets = {}; t.phase = 'done'; t.cur = null;
+    return;
+  }
+  const nxt = pkNextAct(t, idx);
+  if (nxt) { t.cur = nxt; return; }
+  t.cur = null; t.phase = 'needcards';
+}
+async function pkAct(kind, to){
+  const t = PK.table, me = PK.uid;
+  if (!t || t.phase !== 'bet' || t.cur !== me) return;
+  const i = pkSeatIdx(t, me); const s = t.seats[i];
+  const have = t.bets[me] || 0;
+  const need = t.curBet - have;
+  const put = amt => {
+    const a = Math.max(0, Math.min(amt, s.chips));
+    s.chips -= a;
+    t.bets[me] = (t.bets[me] || 0) + a;
+    t.total[me] = (t.total[me] || 0) + a;
+    if (s.chips === 0) t.allin[me] = true;
+    return a;
+  };
+  let text;
+  if (kind === 'fold') {
+    t.folded[me] = true; t.acted[me] = true; text = `${s.name} steigt aus.`;
+  } else if (kind === 'check') {
+    if (need > 0) { PK.msg = 'Du musst mitgehen oder erhöhen.'; render(); return; }
+    t.acted[me] = true; text = `${s.name} checkt.`;
+  } else if (kind === 'call') {
+    const a = put(need); t.acted[me] = true;
+    text = a > 0 ? `${s.name} geht mit ${a} mit.` : `${s.name} checkt.`;
+  } else {
+    const maxTo = have + s.chips;
+    const target = kind === 'allin' ? maxTo : Math.min(Math.round(Number(to) || 0), maxTo);
+    const minTo = t.curBet + t.lastRaise;
+    if (target < maxTo && target < minTo) { PK.msg = `Mindestens ${fmt(minTo)} setzen.`; render(); return; }
+    if (target <= t.curBet) {
+      const a = put(need); t.acted[me] = true; text = `${s.name} geht mit ${a} mit.`;
+    } else {
+      const size = target - t.curBet;
+      put(target - have);
+      if (size >= t.lastRaise) t.lastRaise = size;
+      t.curBet = target;
+      t.acted = {}; t.acted[me] = true;
+      text = `${s.name} erhöht auf ${fmt(target)}${s.chips === 0 ? ' (All-in)' : ''}.`;
+    }
+  }
+  pkLog(t, text);
+  pkAdvance(t, i);
+  PK.msg = '';
+  await pkSave(t);
+}
+
+// Dealer-Gerät: Hand starten, Karten ziehen, Showdown
+async function pkStartHand(){
+  const t = PK.table;
+  if (!t || t.dealer !== PK.uid) return;
+  if (t.phase === 'bet' || t.phase === 'needcards' || t.phase === 'showdown') return;
+  const n = t.seats.length;
+  const withChips = j => !!t.seats[j] && t.seats[j].chips > 0;
+  const nextWithChips = from => { for (let i = 1; i <= n; i++) { const j = ((from + i) % n + n) % n; if (withChips(j)) return j; } return -1; };
+  const seated = t.seats.filter(s => s.chips > 0);
+  if (seated.length < 2) { PK.msg = 'Mindestens 2 Spieler mit Chips sind nötig.'; render(); return; }
+  const btn = nextWithChips(t.btn);
+  const heads = seated.length === 2;
+  const sb = heads ? btn : nextWithChips(btn);
+  const bb = nextWithChips(sb);
+  const deck = pkShuffle(pkDeck());
+  const order = [];
+  for (let i = 0; i < n; i++) { const j = (sb + i) % n; if (withChips(j)) order.push(j); }
+  const hands = {}, inHand = {};
+  order.forEach(j => { hands[t.seats[j].uid] = []; inHand[t.seats[j].uid] = true; });
+  for (let k = 0; k < 2; k++) order.forEach(j => hands[t.seats[j].uid].push(deck.shift()));
+  // Karten zuerst speichern, damit alle sie sehen, wenn sie am Zug sind
+  await pkReq('secret', 'PUT', { deck, hands });
+  await Promise.all(Object.keys(hands).map(u => pkReq('hands/' + u, 'PUT', hands[u])));
+
+  t.bets = {}; t.total = {}; t.folded = {}; t.allin = {}; t.acted = {}; t.reveal = {};
+  t.result = null; t.board = []; t.inHand = inHand; t.btn = btn; t.sbIdx = sb; t.bbIdx = bb;
+  t.hand = (t.hand || 0) + 1; t.street = 'pre'; t.curBet = 0; t.lastRaise = PK_BB; t.cur = null;
+  const post = (j, amt) => {
+    const s = t.seats[j]; const a = Math.min(amt, s.chips);
+    s.chips -= a; t.bets[s.uid] = a; t.total[s.uid] = a;
+    if (s.chips === 0) t.allin[s.uid] = true;
+  };
+  post(sb, PK_SB); post(bb, PK_BB);
+  t.curBet = Math.max(...Object.values(t.bets));
+  pkLog(t, `Hand ${t.hand}: ${t.seats[btn].name} ist Button, Blinds ${PK_SB}/${PK_BB}.`);
+  if (pkCanActList(t).length >= 2) {
+    t.phase = 'bet';
+    t.cur = heads ? t.seats[sb].uid : pkNextAct(t, bb);
+  } else {
+    t.phase = 'needcards';
+  }
+  PK.msg = '';
+  await pkSave(t);
+}
+async function pkDeal(){
+  const t = pkNorm(PK.table);
+  if (!t) return;
+  const sec = pkObj(await pkReq('secret'));
+  const board = t.board.slice();
+  const n = board.length === 0 ? 3 : (board.length < 5 ? 1 : 0);
+  if (n === 0) { t.phase = 'showdown'; await pkSave(t); return; }
+  const deck = pkArr(sec.deck);
+  for (let k = 0; k < n; k++) board.push(deck.shift());
+  await pkReq('secret', 'PUT', Object.assign({}, sec, { deck }));
+  t.board = board;
+  pkLog(t, { 3: 'Flop', 4: 'Turn', 5: 'River' }[board.length] + ' wird aufgedeckt.');
+  t.bets = {}; t.acted = {}; t.curBet = 0; t.lastRaise = PK_BB; t.cur = null;
+  if (pkCanActList(t).length >= 2) { t.phase = 'bet'; t.cur = pkNextAct(t, t.btn); }
+  else t.phase = 'needcards';
+  await pkSave(t);
+}
+async function pkShowdown(){
+  const t = pkNorm(PK.table);
+  if (!t) return;
+  const sec = pkObj(await pkReq('secret'));
+  const hands = pkObj(sec.hands);
+  const alive = t.seats.filter(s => t.inHand[s.uid] && !t.folded[s.uid]).map(s => s.uid);
+  const scores = {};
+  alive.forEach(u => { scores[u] = pkBest(pkArr(hands[u]).concat(t.board)); });
+  const award = {};
+  const nameOf = u => (t.seats.find(s => s.uid === u) || {}).name || '?';
+  const seatOrder = u => (pkSeatIdx(t, u) - t.btn + t.seats.length) % t.seats.length;
+  pkBuildPots(t).forEach(pot => {
+    let elig = pot.uids.filter(u => alive.includes(u));
+    if (!elig.length) elig = alive.slice();
+    let best = null;
+    elig.forEach(u => { if (!best || pkCmp(scores[u], best) > 0) best = scores[u]; });
+    const win = elig.filter(u => pkCmp(scores[u], best) === 0).sort((a, b) => seatOrder(a) - seatOrder(b));
+    const share = Math.floor(pot.amount / win.length);
+    const rest = pot.amount - share * win.length;
+    win.forEach((u, k) => { award[u] = (award[u] || 0) + share + (k < rest ? 1 : 0); });
+  });
+  t.seats.forEach(s => { if (award[s.uid]) s.chips += award[s.uid]; });
+  const winners = Object.keys(award).map(u => ({ uid: u, amount: award[u] }));
+  const text = winners.map(w => `${nameOf(w.uid)} gewinnt ${fmt(w.amount)} mit ${PK_CATS[scores[w.uid][0]]}`).join(' · ');
+  t.reveal = {};
+  alive.forEach(u => { t.reveal[u] = pkArr(hands[u]); });
+  t.result = { text, winners };
+  pkLog(t, text);
+  t.total = {}; t.bets = {}; t.phase = 'done'; t.cur = null;
+  await pkSave(t);
+}
+
+// Verbindung, Ereignisse und Benachrichtigung
+async function pkConnect(){
+  pkDisconnect();
+  const tok = await pkAuth();
+  const es = new EventSource(pkUrl('table') + '?auth=' + encodeURIComponent(tok));
+  PK.es = es;
+  es.addEventListener('put', pkOnEvent);
+  es.addEventListener('patch', pkOnEvent);
+  es.addEventListener('error', () => {
+    if (PK.es !== es) return;
+    es.close(); PK.es = null; PK.exp = 0;
+    PK.msg = 'Verbindung unterbrochen, neuer Versuch …';
+    render();
+    setTimeout(() => { if (S.pokerIn && PK.code && !PK.es) pkConnect().catch(() => {}); }, 3000);
+  });
+}
+function pkDisconnect(){ if (PK.es) { PK.es.close(); PK.es = null; } }
+function pkOnEvent(e){
+  let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+  if (!m) return;
+  if (m.path !== '/') { pkRefresh(); return; }
+  const t = pkNorm(m.data);
+  if (!t) { PK.table = null; render(); return; }
+  if (PK.table && t.v < PK.table.v) return;
+  PK.table = t;
+  pkAfterUpdate();
+  render();
+}
+async function pkRefresh(){
+  try { const t = pkNorm(await pkReq('table')); if (t) { PK.table = t; pkAfterUpdate(); render(); } } catch (e) {}
+}
+function pkAfterUpdate(){
+  const t = PK.table, me = PK.uid;
+  if (!t) return;
+  const myTurn = t.phase === 'bet' && t.cur === me;
+  if (myTurn && PK.prevCur !== me) pkNotify();
+  PK.prevCur = t.phase === 'bet' ? t.cur : null;
+  document.title = myTurn ? '🃏 Du bist dran · Poker' : 'Spielesammlung';
+  if (t.inHand[me] && (!PK.myHand || PK.myHand.hand !== t.hand)) pkLoadMyHand(t.hand);
+  pkDealerTick();
+  pkBotTick();
+}
+async function pkLoadMyHand(h){
+  PK.myHand = { hand: h, cards: [] };
+  try { const c = pkArr(await pkReq('hands/' + PK.uid)); PK.myHand = { hand: h, cards: c }; render(); } catch (e) {}
+}
+function pkNotify(){
+  try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); } catch (e) {}
+  try {
+    const ac = PK.audio; if (!ac) return;
+    if (ac.state === 'suspended' && ac.resume) ac.resume();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.connect(g); g.connect(ac.destination);
+    o.frequency.value = 880; g.gain.value = 0.2;
+    o.start(); o.stop(ac.currentTime + 0.25);
+  } catch (e) {}
+}
+function pkDealerTick(){
+  const t = PK.table;
+  if (!t || t.dealer !== PK.uid || PK.dealing) return;
+  if (t.phase === 'needcards') pkRun(pkDeal, true);
+  else if (t.phase === 'showdown') pkRun(pkShowdown, true);
+}
+// Computer-Spieler: werden vom Geber-Gerät gesteuert
+const PK_BOT_NAMES = ['Computer A', 'Computer B', 'Computer C', 'Computer D', 'Computer E', 'Computer F', 'Computer G', 'Computer H'];
+function pkBusy(t){ return t.phase === 'bet' || t.phase === 'needcards' || t.phase === 'showdown'; }
+async function pkAddBot(){
+  await pkRun(async () => {
+    const t = PK.table; if (!t || t.dealer !== PK.uid) return;
+    if (pkBusy(t)) throw new Error('Computer können nur zwischen zwei Händen dazukommen.');
+    if (t.seats.length >= PK_MAX) throw new Error('Der Tisch ist voll.');
+    const n = t.seats.filter(s => s.bot).length;
+    const id = 'bot-' + Date.now().toString(36) + Math.floor(Math.random() * 1000).toString(36);
+    const name = PK_BOT_NAMES[n % PK_BOT_NAMES.length];
+    t.seats.push({ uid: id, name, chips: PK_START, bot: true });
+    pkLog(t, `${name} setzt sich an den Tisch.`);
+    await pkSave(t);
+  });
+}
+async function pkRemoveBot(id){
+  await pkRun(async () => {
+    const t = PK.table; if (!t || t.dealer !== PK.uid) return;
+    if (pkBusy(t) || t.inHand[id]) throw new Error('Dieser Computer sitzt gerade in einer Hand.');
+    t.seats = t.seats.filter(s => s.uid !== id);
+    await pkSave(t);
+  });
+}
+// Einfache Entscheidung: vorsichtig bei hohen Einsätzen, ab und zu erhöhen
+function pkBotDecide(t, id){
+  const s = t.seats.find(x => x.uid === id); if (!s) return null;
+  const have = t.bets[id] || 0; const need = t.curBet - have; const r = Math.random();
+  const minTo = t.curBet + t.lastRaise; const maxTo = have + s.chips;
+  if (need <= 0) {
+    if (r < 0.2) { if (minTo >= maxTo) return { kind: 'allin' }; return { kind: 'raise', to: minTo }; }
+    return { kind: 'check' };
+  }
+  const share = need / Math.max(1, s.chips + have);
+  if (share > 0.5 && r < 0.6) return { kind: 'fold' };
+  if (r < 0.1) { if (minTo >= maxTo) return { kind: 'allin' }; return { kind: 'raise', to: minTo }; }
+  return { kind: 'call' };
+}
+function pkBotTick(){
+  const t = PK.table;
+  if (!t || t.dealer !== PK.uid || PK.botBusy || t.phase !== 'bet' || !t.cur) return;
+  const seat = t.seats.find(x => x.uid === t.cur);
+  if (!seat || !seat.bot) return;
+  PK.botBusy = true;
+  setTimeout(() => {
+    const cur = PK.table;
+    let p = null;
+    if (cur && cur.phase === 'bet' && cur.cur === seat.uid) {
+      const d = pkBotDecide(cur, seat.uid);
+      if (d) { const saved = PK.uid; PK.uid = seat.uid; p = pkAct(d.kind, d.to); PK.uid = saved; }
+    }
+    Promise.resolve(p).catch(() => {}).then(() => { PK.botBusy = false; render(); pkBotTick(); });
+  }, 900);
+}
+function pkBotControlsHtml(t){
+  const bots = t.seats.filter(s => s.bot); const busy = pkBusy(t);
+  return `<div class="actions"><button onclick="pkAddBot()" ${busy || t.seats.length >= PK_MAX ? 'disabled' : ''}>Computer hinzufügen</button>${bots.map(b => `<button onclick="pkRemoveBot('${b.uid}')" ${busy || t.inHand[b.uid] ? 'disabled' : ''}>${esc(b.name)} entfernen</button>`).join('')}</div>`;
+}
+
+async function pkRun(fn, dealer){
+  if (dealer) PK.dealing = true;
+  let ok = true;
+  try { PK.msg = ''; await fn(); }
+  catch (e) { ok = false; PK.msg = String(e.message || e); }
+  finally { if (dealer) PK.dealing = false; render(); }
+  const t = PK.table;
+  if (dealer && ok && t && t.dealer === PK.uid && (t.phase === 'needcards' || t.phase === 'showdown')) setTimeout(pkDealerTick, 400);
+}
+
+// Beitritt, Verlassen
+async function pkJoin(){
+  const code = (S.pkCode || '').trim();
+  const name = (S.pkName || '').trim().slice(0, 20) || 'Spieler';
+  if (!/^[a-z0-9-]{3,30}$/i.test(code)) { PK.msg = 'Tischcode: 3 bis 30 Zeichen, nur Buchstaben, Zahlen und Bindestrich.'; render(); return; }
+  PK.code = code; S.pkName = name; S.pokerIn = true; pkPrefsSave();
+  if (!PK.audio) { try { PK.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  await pkRun(async () => {
+    await pkAuth();
+    let t = pkNorm(await pkReq('table'));
+    if (!t) {
+      t = { v: 0, dealer: PK.uid, seats: [], phase: 'lobby', btn: -1, hand: 0, log: [], bets: {}, total: {}, folded: {}, allin: {}, acted: {}, inHand: {}, reveal: {}, board: [], curBet: 0, lastRaise: PK_BB, cur: null };
+    }
+    if (!t.seats.some(s => s.uid === PK.uid)) {
+      if (t.seats.length >= PK_MAX) throw new Error('Der Tisch ist voll.');
+      t.seats.push({ uid: PK.uid, name, chips: PK_START });
+    }
+    await pkSave(t);
+  });
+  pkConnect().catch(() => {});
+  render();
+}
+async function pkLeave(){
+  const t = PK.table;
+  if (t && t.inHand[PK.uid] && t.phase !== 'done' && t.phase !== 'lobby') { PK.msg = 'Während einer Hand kannst du nicht gehen.'; render(); return; }
+  if (t) {
+    await pkRun(async () => {
+      t.seats = t.seats.filter(s => s.uid !== PK.uid);
+      if (t.dealer === PK.uid && t.seats.length) t.dealer = t.seats[0].uid;
+      await pkSave(t);
+    });
+  }
+  pkDisconnect();
+  PK.table = null; PK.myHand = null; PK.prevCur = null;
+  S.pokerIn = false; pkPrefsSave(); render();
+}
+function openPoker(){
+  S.plog = null; S.gid = null; S.view = 'poker';
+  render();
+  if (S.pokerIn && PK.code && !PK.es) pkConnect().catch(() => {});
+}
+function pokerCardHtml(){
+  return `<button class="gcard" onclick="openPoker()"><span class="gicon" aria-hidden="true">♠</span><span class="gtext"><b>Poker</b><span>Texas Hold'em am Tisch. Ein Dealer, Blinds 10/20, Zug wird auf jedem Gerät angezeigt.</span></span><span class="gtag${S.pokerIn ? ' live' : ''}">${S.pokerIn ? 'am Tisch' : 'neu'}</span></button>`;
+}
+
+// Ansicht
+function pkCardFace(c){
+  if (!c) return '<span class="pkc back">?</span>';
+  const red = c[1] === 'h' || c[1] === 'd';
+  return `<span class="pkc${red ? ' red' : ''}">${c[0] === 'T' ? '10' : c[0]}${PK_SUIT[c[1]]}</span>`;
+}
+function renderPoker(){
+  const t = PK.table, me = PK.uid;
+  const hdr = header('Poker', t ? `Tisch ${esc(PK.code)} · Hand ${t.hand || 0}` : "Texas Hold'em", '<button class="btn-small" onclick="goHome()">← Start</button>');
+  const msg = PK.msg ? `<div class="msg warn" role="status">${esc(PK.msg)}</div>` : '';
+  if (!S.pokerIn || !t) {
+    return `${hdr}<main>${msg}
+      <section class="card"><h2>Am Tisch anmelden</h2>
+      <div class="hint">Texas Hold'em, Blinds ${PK_SB}/${PK_BB}, Start mit ${fmt(PK_START)} Chips. Der erste Spieler am Tisch wird Dealer. Der Dealer teilt die Karten und startet jede Hand.</div>
+      <label class="field"><span>Tischcode</span><input type="text" maxlength="30" value="${esc(S.pkCode)}" oninput="S.pkCode=this.value"></label>
+      <label class="field"><span>Dein Name</span><input type="text" maxlength="20" value="${esc(S.pkName)}" placeholder="z. B. Melanie" oninput="S.pkName=this.value"></label>
+      <div class="actions"><button class="btn-primary wide" onclick="pkJoin()">Am Tisch Platz nehmen</button></div>
+      </section></main>`;
+  }
+  const bettingPhase = t.phase === 'bet';
+  const curName = (t.seats.find(s => s.uid === t.cur) || {}).name || '';
+  const seats = t.seats.map((s, i) => {
+    const badges = [];
+    if (t.btn === i) badges.push('D');
+    if (t.sbIdx === i && t.hand) badges.push('SB');
+    if (t.bbIdx === i && t.hand) badges.push('BB');
+    const st = [];
+    if (bettingPhase && t.cur === s.uid) st.push('am Zug');
+    if (t.folded[s.uid]) st.push('ausgestiegen');
+    else if (t.allin[s.uid]) st.push('All-in');
+    if (t.hand && !t.inHand[s.uid]) st.push('sitzt aus');
+    if (s.chips === 0 && (t.phase === 'lobby' || t.phase === 'done')) st.push('keine Chips');
+    const bet = t.bets[s.uid] ? `<span class="pbet">Einsatz ${fmt(t.bets[s.uid])}</span>` : '';
+    return `<div class="pcard ${bettingPhase && t.cur === s.uid ? 'active' : ''}">
+      <div class="ptop"><span class="pname">${esc(s.name)}${s.uid === me ? ' (du)' : ''}${s.bot ? ' 🤖' : ''}</span><span class="prank">${badges.join(' ')}</span></div>
+      <div class="pscore">${fmt(s.chips)}</div>
+      <div class="pmeta">${st.map(esc).join(' · ')}${bet}</div></div>`;
+  }).join('');
+  const board = t.board.length ? t.board.map(pkCardFace).join('') : '<span class="sub">Noch keine Gemeinschaftskarten</span>';
+  const mine = PK.myHand && PK.myHand.hand === t.hand && t.inHand[me] ? PK.myHand.cards.map(pkCardFace).join('') : '';
+  const result = t.result ? `<div class="msg" role="status">${esc(t.result.text)}</div>` : '';
+  const reveal = Object.keys(t.reveal || {}).map(u => `<div class="sub">${esc((t.seats.find(s => s.uid === u) || {}).name || '?')}: ${pkArr(t.reveal[u]).map(pkCardFace).join('')}</div>`).join('');
+  let actions = '';
+  if (bettingPhase && t.cur === me) {
+    const mineSeat = t.seats.find(s => s.uid === me) || { chips: 0 };
+    const need = t.curBet - (t.bets[me] || 0);
+    const minTo = t.curBet + t.lastRaise;
+    actions = `<div class="pk-actions">
+      <button class="btn-bad" onclick="pkRun(() => pkAct('fold'))">Aussteigen</button>
+      ${need > 0 ? `<button onclick="pkRun(() => pkAct('call'))">Mitgehen ${fmt(need)}</button>` : `<button onclick="pkRun(() => pkAct('check'))">Check</button>`}
+      <div class="pk-raise"><input id="pkRaise" type="number" inputmode="numeric" min="${minTo}" value="${minTo}" aria-label="Erhöhen auf"><button class="btn-primary" onclick="pkRun(() => pkAct('raise', document.getElementById('pkRaise').value))">Erhöhen auf</button></div>
+      <button onclick="pkRun(() => pkAct('allin'))">All-in (${fmt(mineSeat.chips)})</button>
+    </div>`;
+  }
+  const turnBox = bettingPhase
+    ? (t.cur === me ? `<section class="card"><h2>Du bist dran</h2>${actions}</section>` : `<section class="card"><h2>Am Zug</h2><div class="sub">${esc(curName)} ist dran.</div></section>`)
+    : '';
+  const dealerName = (t.seats.find(s => s.uid === t.dealer) || {}).name || '–';
+  const seated = t.seats.filter(s => s.chips > 0).length;
+  const canStart = t.dealer === me && (t.phase === 'lobby' || t.phase === 'done') && seated >= 2;
+  const dealerBox = `<section class="card"><h2>Dealer: ${esc(dealerName)}</h2>${t.dealer === me
+    ? `<button class="btn-primary wide" onclick="pkRun(pkStartHand)" ${canStart ? '' : 'disabled'}>Neue Hand starten</button>${canStart ? '' : '<div class="sub">Mindestens 2 Spieler mit Chips nötig.</div>'}${pkBotControlsHtml(t)}`
+    : '<div class="sub">Der Dealer teilt die Karten und startet jede Hand. Der Dealer muss die App geöffnet haben.</div>'}</section>`;
+  const log = pkArr(t.log).slice().reverse().map(x => `<li>${esc(x)}</li>`).join('');
+  return `${hdr}<main>${msg}
+    <section class="card"><h2>Tisch</h2>
+      <div class="pot">Pot ${fmt(pkPot(t))}</div>
+      <div class="board">${board}</div>
+      ${result}${reveal}
+    </section>
+    ${turnBox}
+    <section class="card"><h2>Deine Karten</h2><div class="board">${mine || '<span class="sub">Noch keine Karten</span>'}</div></section>
+    <section class="card"><h2>Spieler</h2><div class="players sz-m" style="--c:2;--cw:2">${seats}</div></section>
+    ${dealerBox}
+    <section class="card"><h2>Verlauf</h2><ol class="plog-list">${log}</ol></section>
+    <div class="actions"><button onclick="pkLeave()">Tisch verlassen</button></div>
+  </main>`;
+}
+
 /* ---------- Start ---------- */
 (function boot(){
   loadTheme();
+  pkPrefsLoad();
   spotifyLoadLocal();
   applyData(loadLocal());
   syncLoadCfg();
@@ -2248,6 +2812,7 @@ function themeHtml(){
   S.gid = null;
   render(true);
   if (S.sync.on) syncConnect();
+  if (S.pokerIn) pkConnect().catch(() => {});
   spotifyFinishAuth();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.music.enabled && S.gid) spotifyPoll(); });
 })();
