@@ -249,6 +249,18 @@ summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:36px;display
 .justScore{text-align:center}.justScore .trophy{font-size:32px}.justScore .winscore{font-size:44px}.justScore .winscore small{font-size:18px;color:var(--muted)}.justmeter{height:12px;border-radius:99px;background:var(--surf2);overflow:hidden;margin:10px 0}.justmeter span{display:block;height:100%;background:var(--accent);border-radius:inherit}.justcounts{display:flex;justify-content:space-around;gap:8px;font-size:12px;color:var(--muted)}.justcounts b{display:block;color:var(--ink);font-size:16px}.justGuesser{font-size:24px;font-weight:800;margin:3px 0}.justCards{display:grid;grid-template-columns:repeat(13,1fr);gap:3px;margin:6px 0}.justcard{font-size:12px;text-align:center}.justcard.left{color:var(--gold)}.justcard.used{color:var(--muted);opacity:.5}.justActions{display:grid;grid-template-columns:1fr;gap:7px}.justActions button{min-height:52px;font-weight:700}
 @media (min-width:480px){.justActions{grid-template-columns:repeat(3,1fr)}}
 
+/* Saarland Quiz */
+.saarq{font-size:clamp(18px,4.8vw,22px);font-weight:600;line-height:1.35;margin:4px 0 12px}
+.saaropts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.saaropts button{min-height:56px;font-size:16px;font-weight:600}
+.saarguess{display:flex;align-items:center;gap:10px;margin:12px 0}
+.saarguess input{flex:1;font-size:20px;padding:12px}
+.saarbox{padding:12px 14px;border-radius:12px;margin:10px 0;border:1px solid var(--line)}
+.saarbox.ok{border-color:var(--accent)}
+.saarbox.bad{border-color:#c4262e}
+.saarlist{padding-left:20px;margin:8px 0}
+.saarlist li{display:flex;justify-content:space-between;gap:10px}
+@media (max-width:380px){ .saaropts{grid-template-columns:1fr} }
 /* Sudoku */
 .sudgrid{display:grid;grid-template-columns:repeat(9,1fr);width:min(100%,430px);margin:6px auto;border:2px solid var(--muted);border-radius:8px;overflow:hidden}
 .sc{aspect-ratio:1;display:flex;align-items:center;justify-content:center;padding:0;margin:0;background:var(--surf);color:inherit;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font:inherit;font-size:clamp(18px,5.2vw,24px);font-weight:500;cursor:pointer;min-width:0}
@@ -273,11 +285,12 @@ summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:36px;display
 <div class="app" id="root"></div>
 <script>
 const KEY = 'wuerfelspiel-10000-db-v1';
-const GIDS = ['w10', 'pig', 'rom', 'kn', 'qwixx', 'just', 'sud'];
+const GIDS = ['w10', 'pig', 'rom', 'kn', 'qwixx', 'just', 'sud', 'saar'];
 const GAMES = {
   w10: { title: 'Würfelspiel 10.000', icon: '🎲', desc: 'Punkte würfeln, Ziel 10.000. Wer es zuerst erreicht, gewinnt sofort.' },
   pig: { title: 'Schweinchenspiel', icon: '🐷', desc: 'Ein Würfel. Eine 1 kostet den ganzen Zug. Wer zuerst 100 Punkte gehalten hat, gewinnt.' },
   rom: { title: 'Rommé', icon: '🃏', desc: 'Deutsches Rommé mit Auslegen. Schlechtpunkte, die niedrigste Summe gewinnt.' },
+  saar: { title: 'Saarland Quiz', icon: '🏰', desc: 'Fragen rund um das Saarland und Schätzfragen. Richtig oder nah dran gibt einen Punkt. Auf Wunsch wird vorgelesen.' },
   sud: { title: 'Sudoku', icon: '🔢', desc: 'Zahlen 1–9 in jedes Feld: jede Zahl einmal pro Zeile, Spalte und 3×3-Block. Leicht, mittel oder schwer, mit Hilfe.' },
   kn: { title: 'Kniffel', icon: '🎯', desc: 'Dreizehn Runden, dreizehn Felder pro Blatt. Jedes Feld nur einmal. Höchste Summe gewinnt.' },
   qwixx: { title: 'Qwixx', icon: '🎲', desc: 'Nominiert für Spiel des Jahres 2013. Zahlen in vier Reihen ankreuzen – alle sind bei jedem Wurf dabei.' },
@@ -293,7 +306,8 @@ function defaultCfg(){
     kn: { count: 2, names: DEFAULT_NAMES.slice() },
     qwixx: { count: 2, names: DEFAULT_NAMES.slice() },
     just: { count: 3, names: ['Melanie', 'André', 'Spieler 3'] },
-    sud: { count: 1, names: ['Spieler'], level: 'mittel' }
+    sud: { count: 1, names: ['Spieler'], level: 'mittel' },
+    saar: { count: 2, names: DEFAULT_NAMES.slice(), voice: true, rounds: 10, used: [] }
   };
 }
 
@@ -302,8 +316,8 @@ const S = {
   gid: null,
   prev: 'home',
   cfg: defaultCfg(),
-  games: { w10: null, pig: null, rom: null, kn: null, qwixx: null, just: null, sud: null },
-  hist: { w10: [], pig: [], rom: [], kn: [], qwixx: [], just: [], sud: [] },
+  games: { w10: null, pig: null, rom: null, kn: null, qwixx: null, just: null, sud: null, saar: null },
+  hist: { w10: [], pig: [], rom: [], kn: [], qwixx: [], just: [], sud: [], saar: [] },
   wins: [],
   archive: [],
   journal: [],
@@ -384,6 +398,12 @@ function repairGame(g){
     if (typeof g.target !== 'number') g.target = 10000;
     if (typeof g.turn !== 'number') g.turn = 0;
   }
+  if (g.gid === 'saar') {
+    if (!Array.isArray(g.qs)) g.qs = [];
+    if (!Array.isArray(g.opts)) g.opts = [];
+    if (!g.guesses || typeof g.guesses !== 'object') g.guesses = {};
+    if (!Array.isArray(g.order)) g.order = [];
+  }
   if (typeof g.cur !== 'number') g.cur = 0;
   if (typeof g.round !== 'number') g.round = 1;
 }
@@ -401,7 +421,7 @@ function applyData(saved){
       minOpen: s.minOpen ?? 350, target: s.target || 10000
     });
   }
-  S.games = { w10: null, pig: null, rom: null, kn: null, qwixx: null, just: null };
+  S.games = { w10: null, pig: null, rom: null, kn: null, qwixx: null, just: null, sud: null, saar: null };
   if (saved.games) {
     GIDS.forEach(id => { S.games[id] = saved.games[id] || null; });
   } else if (saved.phase === 'game' && saved.g) {
@@ -656,6 +676,11 @@ function startGame(id){
   } else if (id === 'qwixx') {
     players.forEach(p => { p.rows = { red: [], yellow: [], green: [], blue: [] }; p.penalties = 0; });
     g = Object.assign(base, { roll: null, closed: { red:false, yellow:false, green:false, blue:false }, turnMarks: null, viewPlayer: 0 });
+  } else if (id === 'saar') {
+    const pk = saarPick(c.rounds, c.used);
+    const qs = pk.qs;
+    c.used = (pk.reset ? [] : (c.used || [])).concat(qs);
+    g = Object.assign(base, { voice: !!c.voice, qs, opts: qs.map(i => saarOptions(SAAR_Q[i])), qi: 0, cur: 0, phase: saarPhaseOf(qs[0]), picked: -1, guesses: {}, gi: 0, order: saarOrder(0, players.length) });
   } else if (id === 'sud') {
     const m = sudMake(c.level);
     g = Object.assign(base, { level: c.level, puz: m.puz, sol: m.sol, grid: m.puz.slice(), sel: -1, hints: 0, check: false, showCand: false, started: Date.now(), elapsed: 0 });
@@ -680,6 +705,7 @@ function startGame(id){
   if (id === 'rom') info += ` · Limit ${fmt(g.limit)}`;
   if (id === 'kn') info += ' · 13 Runden';
   if (id === 'sud') info += ` · ${SUD_LEVELS[g.level].label}`;
+  if (id === 'saar') info += ` · ${g.qs.length} Fragen`;
   if (id === 'qwixx') info += ' · 4 Farbreihen';
   if (id === 'just') info += ' · 13 Karten';
   log(info, id);
@@ -1477,13 +1503,361 @@ function renderSudWin(){
     <div class="panel"><button class="btn-primary big" onclick="newGameTap()">${S.askNew ? 'Wirklich neues Rätsel?' : 'Neues Rätsel'}</button><button class="big" onclick="goHome()">Zur Startseite</button></div>`;
 }
 
+/* ---------- Saarland Quiz ---------- */
+const SAAR_Q = [
+  {"t": "mc", "q": "Wie heißt die Landeshauptstadt des Saarlands?", "a": "Saarbrücken", "w": ["Saarlouis", "Homburg", "St. Wendel"]},
+  {"t": "mc", "q": "Welche Stadt ist die größte im Saarland?", "a": "Saarbrücken", "w": ["Homburg", "Saarlouis", "St. Wendel"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Saarbrücken und Saarlouis?", "a": "Saar", "w": ["Mosel", "Nahe", "Blies"]},
+  {"t": "mc", "q": "In welchen Fluss mündet die Saar bei Konz?", "a": "Mosel", "w": ["Rhein", "Nahe", "Lahn"]},
+  {"t": "mc", "q": "Wie heißt der höchste Berg im Saarland?", "a": "Dollberg", "w": ["Schaumberg", "Hermeskopf", "Donnersberg"]},
+  {"t": "mc", "q": "Welches Nachbarland grenzt im Westen und Süden an das Saarland?", "a": "Frankreich", "w": ["Belgien", "Schweiz", "Österreich"]},
+  {"t": "mc", "q": "Welches ist das kleinste Flächenland Deutschlands?", "a": "Saarland", "w": ["Hessen", "Thüringen", "Schleswig-Holstein"]},
+  {"t": "mc", "q": "Welches Land hat fast genau dieselbe Fläche wie das Saarland?", "a": "Luxemburg", "w": ["Liechtenstein", "Andorra", "Monaco"]},
+  {"t": "mc", "q": "Wo liegt die bekannte Saarschleife?", "a": "Mettlach", "w": ["Trier", "Mainz", "Metz"]},
+  {"t": "mc", "q": "In welcher Ortschaft steht der Hunnenring, eine keltische Ringwallanlage?", "a": "Otzenhausen", "w": ["Blieskastel", "Homburg", "Mettlach"]},
+  {"t": "mc", "q": "Wo sitzt das Keramikunternehmen Villeroy & Boch?", "a": "Mettlach", "w": ["Trier", "Kaiserslautern", "Homburg"]},
+  {"t": "mc", "q": "Wo wird das Bier der Karlsberg-Brauerei gebraut?", "a": "Homburg", "w": ["Trier", "Bitburg", "Kaiserslautern"]},
+  {"t": "mc", "q": "In welcher Stadt wurde der Politiker Oskar Lafontaine geboren?", "a": "Saarlouis", "w": ["Homburg", "Merzig", "Trier"]},
+  {"t": "mc", "q": "Welche Stadt im Saarland wurde von Ludwig XIV. gegründet?", "a": "Saarlouis", "w": ["Homburg", "St. Wendel", "Merzig"]},
+  {"t": "mc", "q": "Welche Kirche in St. Wendel ist eine bekannte Basilika?", "a": "St. Wendelin", "w": ["Liebfrauenkirche", "Dom St. Peter", "Frauenkirche"]},
+  {"t": "mc", "q": "Welche Stadt im Saarland hat die Völklinger Hütte?", "a": "Völklingen", "w": ["Saarlouis", "Neunkirchen", "Homburg"]},
+  {"t": "mc", "q": "Wie heißt die Biosphärenregion im Südosten des Saarlands?", "a": "Bliesgau", "w": ["Warndt", "Hunsrück", "Eifel"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Lothringen?", "a": "Metz", "w": ["Nancy", "Straßburg", "Reims"]},
+  {"t": "mc", "q": "Welches Gericht stammt aus Lothringen?", "a": "Quiche Lorraine", "w": ["Crêpes Suzette", "Bouillabaisse", "Coq au Vin"]},
+  {"t": "mc", "q": "Welche Frucht ist in Lothringen besonders bekannt?", "a": "Mirabelle", "w": ["Kiwi", "Litschi", "Feige"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Luxemburg?", "a": "Luxemburg-Stadt", "w": ["Esch-sur-Alzette", "Diekirch", "Echternach"]},
+  {"t": "mc", "q": "Wie sagt man in Luxemburg „Hallo“?", "a": "Moien", "w": ["Servus", "Salut", "Hoi"]},
+  {"t": "mc", "q": "Mit welcher Währung bezahlt man in Luxemburg?", "a": "Euro", "w": ["Franken", "Pfund", "Krone"]},
+  {"t": "mc", "q": "Welche Stadt gilt als älteste Stadt Deutschlands?", "a": "Trier", "w": ["Köln", "Aachen", "Regensburg"]},
+  {"t": "mc", "q": "Welches berühmte Stadttor steht in Trier?", "a": "Porta Nigra", "w": ["Brandenburger Tor", "Holstentor", "Elbtor"]},
+  {"t": "mc", "q": "In welcher Stadt wurde Karl Marx geboren?", "a": "Trier", "w": ["Bonn", "Köln", "Berlin"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Trier?", "a": "Mosel", "w": ["Rhein", "Nahe", "Lahn"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Rheinland-Pfalz?", "a": "Mainz", "w": ["Koblenz", "Trier", "Kaiserslautern"]},
+  {"t": "mc", "q": "Zu welchem Bundesland gehört die Pfalz heute?", "a": "Rheinland-Pfalz", "w": ["Hessen", "Bayern", "Baden-Württemberg"]},
+  {"t": "mc", "q": "Aus welcher Region stammt das Gericht Saumagen?", "a": "Pfalz", "w": ["Hessen", "Bayern", "Ostfriesland"]},
+  {"t": "mc", "q": "Welches Mittelgebirge liegt in Rheinland-Pfalz?", "a": "Hunsrück", "w": ["Schwarzwald", "Harz", "Thüringer Wald"]},
+  {"t": "mc", "q": "Aus welchem Bundesland stammt „Handkäs mit Musik“?", "a": "Hessen", "w": ["Saarland", "Bayern", "Pfalz"]},
+  {"t": "mc", "q": "Aus welcher Stadt stammt der Halve Hahn?", "a": "Köln", "w": ["Düsseldorf", "Aachen", "Bonn"]},
+  {"t": "mc", "q": "Welches Schloss in Saarbrücken war früher Residenz der Fürsten von Nassau-Saarbrücken?", "a": "Saarbrücker Schloss", "w": ["Residenzschloss Dresden", "Schloss Ludwigsburg", "Schloss Charlottenburg"]},
+  {"t": "mc", "q": "Wer war der Baumeister der Ludwigskirche in Saarbrücken?", "a": "Friedrich Joachim Stengel", "w": ["Karl Friedrich Schinkel", "Gottfried Böhm", "Balthasar Neumann"]},
+  {"t": "mc", "q": "Wie heißt der barocke Brunnen auf dem St. Johanner Markt?", "a": "Stengelbrunnen", "w": ["Gänseliesel", "Gerechtigkeitsbrunnen", "Neptunbrunnen"]},
+  {"t": "mc", "q": "In welchem Stil ist das Rathaus St. Johann in Saarbrücken gebaut?", "a": "Neugotik", "w": ["Barock", "Jugendstil", "Romanik"]},
+  {"t": "mc", "q": "In welchem Stadtteil steht die Ludwigskirche?", "a": "Alt-Saarbrücken", "w": ["St. Johann", "Burbach", "Malstatt"]},
+  {"t": "mc", "q": "Welches Stadion ist die Heimspielstätte des 1. FC Saarbrücken?", "a": "Ludwigspark", "w": ["Weserstadion", "Rheinenergiestadion", "Volkswagen Arena"]},
+  {"t": "mc", "q": "In welcher Stadt wurde der Regisseur Max Ophüls geboren?", "a": "Saarbrücken", "w": ["Trier", "Mainz", "Dresden"]},
+  {"t": "mc", "q": "Wie heißt das große Theater in Saarbrücken?", "a": "Staatstheater", "w": ["Schauspielhaus Bochum", "Deutsches Theater Berlin", "Theater Ulm"]},
+  {"t": "mc", "q": "Welche Kirche gilt als Wahrzeichen Saarbrückens?", "a": "Ludwigskirche", "w": ["Frauenkirche", "Michaelskirche", "Dom St. Peter"]},
+  {"t": "mc", "q": "Welche Universität liegt in Saarbrücken?", "a": "Universität des Saarlandes", "w": ["Universität Trier", "TU Kaiserslautern", "Universität Mannheim"]},
+  {"t": "mc", "q": "Welches Industriedenkmal in Völklingen ist UNESCO-Welterbe?", "a": "Völklinger Hütte", "w": ["Zeche Zollverein", "Bergwerk Rammelsberg", "Zeche Ewald"]},
+  {"t": "mc", "q": "Seit welchem Jahr ist die Völklinger Hütte UNESCO-Welterbe?", "a": "1994", "w": ["1989", "2001", "1985"]},
+  {"t": "mc", "q": "Welcher Rohstoff machte das Saarland im 19. Jahrhundert wirtschaftlich wichtig?", "a": "Kohle", "w": ["Erdöl", "Gold", "Kupfer"]},
+  {"t": "mc", "q": "Welches Autounternehmen hatte ein großes Werk in Saarlouis?", "a": "Ford", "w": ["Opel", "BMW", "Audi"]},
+  {"t": "mc", "q": "Im Zweiten Weltkrieg wurde die Ludwigskirche stark zerstört. In welchem Jahr war das?", "a": "1944", "w": ["1939", "1941", "1945"]},
+  {"t": "mc", "q": "Seit welchem Jahr gehört das Saarland zur Bundesrepublik?", "a": "1957", "w": ["1949", "1955", "1961"]},
+  {"t": "mc", "q": "Welche Macht verwaltete das Saarland nach dem Zweiten Weltkrieg?", "a": "Frankreich", "w": ["Großbritannien", "USA", "Belgien"]},
+  {"t": "mc", "q": "Welches Volk siedelte in der Frühzeit im Gebiet des Saarlands?", "a": "Kelten", "w": ["Wikinger", "Slawen", "Goten"]},
+  {"t": "mc", "q": "Im Jahr 1920 entstand das Saargebiet. Durch welchen Vertrag?", "a": "Versailler Vertrag", "w": ["Potsdamer Abkommen", "Wiener Kongress", "Westfälischer Frieden"]},
+  {"t": "mc", "q": "Welches Metall wurde in den Hütten des Saarlands vor allem verarbeitet?", "a": "Stahl", "w": ["Glas", "Papier", "Porzellan"]},
+  {"t": "mc", "q": "Was bedeutet „Gude“ im Saarland?", "a": "Hallo, Guten Tag", "w": ["Tschüss", "Danke", "Bitte"]},
+  {"t": "mc", "q": "Was bedeutet „Gudd is!“ ungefähr?", "a": "Passt so, alles gut", "w": ["Es ist kalt", "Es ist spät", "Ich habe Hunger"]},
+  {"t": "mc", "q": "Was bedeutet „Hauptsach gudd gess“?", "a": "Hauptsache gut gegessen", "w": ["Hauptsache gut geschlafen", "Hauptsache gut gelaunt", "Hauptsache gut gearbeitet"]},
+  {"t": "mc", "q": "Was ist eine Grumbeere?", "a": "Eine Kartoffel", "w": ["Eine Erdbeere", "Eine Möhre", "Eine Zwiebel"]},
+  {"t": "mc", "q": "Was ist eine Gellerriewe?", "a": "Eine Möhre", "w": ["Eine Kartoffel", "Ein Radieschen", "Ein Kohlkopf"]},
+  {"t": "mc", "q": "Was ist ein Trottewar?", "a": "Der Bürgersteig", "w": ["Eine Straßenbahn", "Eine Schubkarre", "Ein Kinderwagen"]},
+  {"t": "mc", "q": "Was sind Schlappe?", "a": "Hausschuhe", "w": ["Schlaghosen", "Schlittschuhe", "Schlüssel"]},
+  {"t": "mc", "q": "Was bedeutet „Schleimscheißer“ im Saarland?", "a": "Jemand, der anderen Honig um den Bart schmiert", "w": ["Ein Schleimpilz", "Eine Sorte Fisch", "Ein Fußballtrainer"]},
+  {"t": "mc", "q": "Was ist ein Dibbelabbes?", "a": "Ein Kartoffelgericht", "w": ["Ein Kuchen", "Ein Fisch", "Ein Käse"]},
+  {"t": "mc", "q": "Was kommt beim Dibbelabbes typischerweise mit rein?", "a": "Speck", "w": ["Lachs", "Huhn", "Käse"]},
+  {"t": "mc", "q": "Was ist die Lyoner?", "a": "Eine Ringwurst, ähnlich wie Fleischwurst", "w": ["Ein Brot", "Ein Bier", "Ein Dessert"]},
+  {"t": "mc", "q": "Welches Bier ist im Saarland besonders beliebt?", "a": "Ur-Pils", "w": ["Berliner Kindl", "Kölsch", "Paulaner"]},
+  {"t": "mc", "q": "Wie heißt Kartoffelsuppe auf Saarländisch?", "a": "Grumbeersupp", "w": ["Erbsensupp", "Bohnensupp", "Linsensupp"]},
+  {"t": "mc", "q": "Wie heißen Reibekuchen auf Saarländisch?", "a": "Grumbeerkiechelscher", "w": ["Erbsenküchle", "Bohnenküchle", "Krumbeerschnitte"]},
+  {"t": "mc", "q": "Was sind Gefillde?", "a": "Gefüllte Kartoffelklöße", "w": ["Gefüllte Paprika", "Gefüllte Eier", "Gebratene Nudeln"]},
+  {"t": "mc", "q": "Welche Würzsauce steht bei vielen Saarländern auf dem Tisch?", "a": "Maggi", "w": ["Worcester", "Tabasco", "Ketchup"]},
+  {"t": "mc", "q": "Was ist ein Halve Hahn?", "a": "Ein Roggenbrötchen mit Käse", "w": ["Ein Hähnchen", "Ein Kartoffelsalat", "Eine Wurst"]},
+  {"t": "mc", "q": "Welche Mundarten werden im Saarland gesprochen?", "a": "Moselfränkisch und Rheinfränkisch", "w": ["Niederdeutsch und Alemannisch", "Bairisch und Schwäbisch", "Ostfränkisch und Thüringisch"]},
+  {"t": "mc", "q": "Wie viele Bundesländer hat Deutschland?", "a": "16", "w": ["14", "12", "18"]},
+  {"t": "mc", "q": "Welches Bundesland ist das größte nach Fläche?", "a": "Bayern", "w": ["Nordrhein-Westfalen", "Niedersachsen", "Brandenburg"]},
+  {"t": "mc", "q": "Welches Bundesland ist das einwohnerreichste?", "a": "Nordrhein-Westfalen", "w": ["Bayern", "Niedersachsen", "Baden-Württemberg"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Baden-Württemberg?", "a": "Stuttgart", "w": ["Karlsruhe", "Freiburg", "Mannheim"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Bayern?", "a": "München", "w": ["Nürnberg", "Augsburg", "Regensburg"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Brandenburg?", "a": "Potsdam", "w": ["Cottbus", "Frankfurt (Oder)", "Brandenburg an der Havel"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Bremen?", "a": "Bremen", "w": ["Bremerhaven", "Oldenburg", "Hannover"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Hessen?", "a": "Wiesbaden", "w": ["Frankfurt", "Darmstadt", "Kassel"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Mecklenburg-Vorpommern?", "a": "Schwerin", "w": ["Rostock", "Greifswald", "Neubrandenburg"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Niedersachsen?", "a": "Hannover", "w": ["Braunschweig", "Oldenburg", "Osnabrück"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Nordrhein-Westfalen?", "a": "Düsseldorf", "w": ["Köln", "Dortmund", "Essen"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Sachsen?", "a": "Dresden", "w": ["Leipzig", "Chemnitz", "Zwickau"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Sachsen-Anhalt?", "a": "Magdeburg", "w": ["Halle", "Dessau", "Erfurt"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Schleswig-Holstein?", "a": "Kiel", "w": ["Lübeck", "Flensburg", "Hamburg"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Thüringen?", "a": "Erfurt", "w": ["Jena", "Weimar", "Gera"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Frankreich?", "a": "Paris", "w": ["Lyon", "Marseille", "Straßburg"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Belgien?", "a": "Brüssel", "w": ["Antwerpen", "Gent", "Lüttich"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat die Schweiz?", "a": "Bern", "w": ["Zürich", "Genf", "Basel"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Österreich?", "a": "Wien", "w": ["Salzburg", "Graz", "Linz"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat die Niederlande?", "a": "Amsterdam", "w": ["Rotterdam", "Den Haag", "Utrecht"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Italien?", "a": "Rom", "w": ["Mailand", "Neapel", "Venedig"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Polen?", "a": "Warschau", "w": ["Krakau", "Danzig", "Breslau"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Tschechien?", "a": "Prag", "w": ["Brünn", "Pilsen", "Ostrava"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Dänemark?", "a": "Kopenhagen", "w": ["Aarhus", "Odense", "Malmö"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Spanien?", "a": "Madrid", "w": ["Barcelona", "Sevilla", "Valencia"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Portugal?", "a": "Lissabon", "w": ["Porto", "Faro", "Coimbra"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Irland?", "a": "Dublin", "w": ["Cork", "Galway", "Limerick"]},
+  {"t": "mc", "q": "Welche Hauptstadt hat Schweden?", "a": "Stockholm", "w": ["Göteborg", "Malmö", "Uppsala"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Köln?", "a": "Rhein", "w": ["Elbe", "Donau", "Oder"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Hamburg?", "a": "Elbe", "w": ["Rhein", "Weser", "Ems"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Berlin?", "a": "Spree", "w": ["Donau", "Oder", "Ruhr"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch München?", "a": "Isar", "w": ["Inn", "Lech", "Main"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Stuttgart?", "a": "Neckar", "w": ["Main", "Ruhr", "Lahn"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Frankfurt?", "a": "Main", "w": ["Neckar", "Rhein", "Spree"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Dresden?", "a": "Elbe", "w": ["Oder", "Saale", "Donau"]},
+  {"t": "mc", "q": "Wie heißt der höchste Berg Deutschlands?", "a": "Zugspitze", "w": ["Watzmann", "Feldberg", "Brocken"]},
+  {"t": "mc", "q": "Welches Mittelgebirge liegt in Baden-Württemberg?", "a": "Schwarzwald", "w": ["Harz", "Spessart", "Eifel"]},
+  {"t": "mc", "q": "Welche Stadt ist Sitz des Bundesverfassungsgerichts?", "a": "Karlsruhe", "w": ["Berlin", "Leipzig", "Frankfurt"]},
+  {"t": "mc", "q": "Wo tagt der Deutsche Bundestag?", "a": "Berlin", "w": ["Bonn", "Frankfurt", "Karlsruhe"]},
+  {"t": "mc", "q": "Wie heißen die Einwohner des Saarlands?", "a": "Saarländer", "w": ["Saarbrücker", "Lothringer", "Moselaner"]},
+  {"t": "mc", "q": "Welche Stadt ist Kreisstadt des Landkreises Merzig-Wadern?", "a": "Merzig", "w": ["Wadern", "Saarlouis", "Homburg"]},
+  {"t": "mc", "q": "Welche Stadt im Saarland hat das Stahlwerk der Dillinger Hütte?", "a": "Dillingen", "w": ["Merzig", "Wadern", "Lebach"]},
+  {"t": "mc", "q": "Welcher Stadtteil von Saarbrücken war lange Standort der Burbacher Hütte?", "a": "Burbach", "w": ["Malstatt", "Dudweiler", "Brebach"]},
+  {"t": "mc", "q": "Welches Museum in Saarbrücken zeigt vor allem moderne Kunst?", "a": "Moderne Galerie", "w": ["Städel Museum", "Museum Folkwang", "Kunsthalle Bremen"]},
+  {"t": "mc", "q": "Wer ist seit 2022 Ministerpräsidentin des Saarlands?", "a": "Anke Rehlinger", "w": ["Annegret Kramp-Karrenbauer", "Peter Müller", "Heiko Maas"]},
+  {"t": "mc", "q": "Wer war von 1999 bis 2011 Ministerpräsident des Saarlands?", "a": "Peter Müller", "w": ["Reinhard Klimmt", "Heiko Maas", "Oskar Lafontaine"]},
+  {"t": "mc", "q": "Welches Bundesland grenzt im Norden und Osten an das Saarland?", "a": "Rheinland-Pfalz", "w": ["Hessen", "Baden-Württemberg", "Nordrhein-Westfalen"]},
+  {"t": "mc", "q": "Welcher Fluss bildet im Elsass die Grenze zu Deutschland?", "a": "Rhein", "w": ["Mosel", "Saar", "Nahe"]},
+  {"t": "mc", "q": "Welche Stadt im Elsass ist Sitz des Europäischen Parlaments?", "a": "Straßburg", "w": ["Colmar", "Mulhouse", "Metz"]},
+  {"t": "mc", "q": "Wo hat der Europäische Gerichtshof seinen Sitz?", "a": "Luxemburg", "w": ["Brüssel", "Straßburg", "Den Haag"]},
+  {"t": "mc", "q": "Wie heißt die Nationalsprache Luxemburgs?", "a": "Luxemburgisch", "w": ["Französisch", "Niederländisch", "Englisch"]},
+  {"t": "mc", "q": "Welche Stadt ist die Hauptstadt Deutschlands?", "a": "Berlin", "w": ["Bonn", "Hamburg", "München"]},
+  {"t": "mc", "q": "Auf welchem Berg liegt der höchste Punkt Deutschlands?", "a": "Zugspitze", "w": ["Watzmann", "Feldberg", "Brocken"]},
+  {"t": "mc", "q": "Wie heißt die Hauptstadt der Schweiz?", "a": "Bern", "w": ["Zürich", "Genf", "Basel"]},
+  {"t": "mc", "q": "Wie heißt die Hauptstadt Frankreichs?", "a": "Paris", "w": ["Lyon", "Marseille", "Nizza"]},
+  {"t": "mc", "q": "Wie heißt die Hauptstadt Österreichs?", "a": "Wien", "w": ["Graz", "Salzburg", "Innsbruck"]},
+  {"t": "mc", "q": "Wie heißt die Hauptstadt Italiens?", "a": "Rom", "w": ["Mailand", "Venedig", "Neapel"]},
+  {"t": "mc", "q": "Welcher Ozean ist der größte der Erde?", "a": "Pazifik", "w": ["Atlantik", "Indischer Ozean", "Arktischer Ozean"]},
+  {"t": "mc", "q": "Welches Tier ist das größte lebende Landtier?", "a": "Afrikanischer Elefant", "w": ["Giraffe", "Nashorn", "Flusspferd"]},
+  {"t": "mc", "q": "Welcher Planet ist der größte im Sonnensystem?", "a": "Jupiter", "w": ["Saturn", "Neptun", "Mars"]},
+  {"t": "mc", "q": "Welcher Planet wird „der Rote Planet“ genannt?", "a": "Mars", "w": ["Venus", "Merkur", "Jupiter"]},
+  {"t": "mc", "q": "Wie viele Beine hat eine Spinne?", "a": "8", "w": ["6", "10", "12"]},
+  {"t": "mc", "q": "Wie viele Augen hat ein Spielwürfel insgesamt auf allen sechs Seiten?", "a": "21", "w": ["18", "24", "36"]},
+  {"t": "mc", "q": "Wie viele Tage hat ein Schaltjahr?", "a": "366", "w": ["365", "364", "360"]},
+  {"t": "mc", "q": "Wie lang ist ein Marathon ungefähr?", "a": "42,195 km", "w": ["40 km", "50 km", "45 km"]},
+  {"t": "mc", "q": "Wie viele Felder hat ein Schachbrett?", "a": "64", "w": ["56", "72", "81"]},
+  {"t": "mc", "q": "Wie viele Saiten hat eine normal gestimmte Gitarre?", "a": "6", "w": ["4", "5", "7"]},
+  {"t": "mc", "q": "Welches Säugetier legt Eier?", "a": "Schnabeltier", "w": ["Igel", "Fledermaus", "Delfin"]},
+  {"t": "mc", "q": "Welche Farben ergeben zusammen Grün?", "a": "Blau und Gelb", "w": ["Rot und Blau", "Rot und Gelb", "Schwarz und Weiß"]},
+  {"t": "mc", "q": "Wann fiel die Berliner Mauer?", "a": "1989", "w": ["1961", "1990", "1979"]},
+  {"t": "mc", "q": "In welchem Jahr fand die deutsche Wiedervereinigung statt?", "a": "1990", "w": ["1989", "1991", "1968"]},
+  {"t": "mc", "q": "Wer war der erste Bundeskanzler der Bundesrepublik Deutschland?", "a": "Konrad Adenauer", "w": ["Willy Brandt", "Ludwig Erhard", "Helmut Kohl"]},
+  {"t": "mc", "q": "Wer erfand den Buchdruck mit beweglichen Lettern in Europa?", "a": "Johannes Gutenberg", "w": ["Martin Luther", "Albrecht Dürer", "Erasmus von Rotterdam"]},
+  {"t": "mc", "q": "Wer schrieb das Drama „Faust“?", "a": "Johann Wolfgang von Goethe", "w": ["Friedrich Schiller", "Gotthold Ephraim Lessing", "Heinrich Heine"]},
+  {"t": "mc", "q": "Wer komponierte die Neunte Sinfonie mit der „Ode an die Freude“?", "a": "Ludwig van Beethoven", "w": ["Wolfgang Amadeus Mozart", "Johann Sebastian Bach", "Richard Wagner"]},
+  {"t": "mc", "q": "Wer malte die Mona Lisa?", "a": "Leonardo da Vinci", "w": ["Michelangelo", "Raffael", "Rembrandt"]},
+  {"t": "mc", "q": "Wer entdeckte 1492 Amerika für Europa?", "a": "Christoph Kolumbus", "w": ["Vasco da Gama", "Ferdinand Magellan", "Marco Polo"]},
+  {"t": "mc", "q": "Was bedeutet „Moin“ vor allem im Norden Deutschlands?", "a": "Guten Tag", "w": ["Gute Nacht", "Auf Wiedersehen", "Viel Glück"]},
+  {"t": "mc", "q": "Wie nennt man in Berlin ein Brötchen?", "a": "Schrippe", "w": ["Stoppel", "Hoppel", "Knirps"]},
+  {"t": "mc", "q": "Wie nennt man in Köln die Kinder?", "a": "Pänz", "w": ["Knirpse", "Stoppel", "Hoppel"]},
+  {"t": "mc", "q": "Aus welcher Region stammen die Maultaschen?", "a": "Schwaben", "w": ["Bayern", "Sachsen", "Hessen"]},
+  {"t": "mc", "q": "Wie viele Ecken hat ein Würfel?", "a": "8", "w": ["6", "12", "4"]},
+  {"t": "mc", "q": "Wo hat die Europäische Zentralbank ihren Sitz?", "a": "Frankfurt am Main", "w": ["Brüssel", "Berlin", "Luxemburg"]},
+  {"t": "mc", "q": "In welcher Stadt steht das Atomium?", "a": "Brüssel", "w": ["Paris", "Luxemburg", "Amsterdam"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Paris?", "a": "Seine", "w": ["Loire", "Rhône", "Garonne"]},
+  {"t": "mc", "q": "Welcher Fluss fließt durch Wien?", "a": "Donau", "w": ["Elbe", "Inn", "Rhein"]},
+  {"t": "mc", "q": "In welcher Stadt steht der schiefe Turm?", "a": "Pisa", "w": ["Florenz", "Siena", "Venedig"]},
+  {"t": "mc", "q": "Welches ist das kleinste Land der Welt?", "a": "Vatikanstadt", "w": ["Monaco", "San Marino", "Liechtenstein"]},
+  {"t": "mc", "q": "Wie viele Bundesländer hat Österreich?", "a": "9", "w": ["7", "8", "10"]},
+  {"t": "mc", "q": "Aus welchem Land stammt Sushi?", "a": "Japan", "w": ["China", "Korea", "Thailand"]},
+  {"t": "mc", "q": "Welche Sprache spricht man in Brasilien?", "a": "Portugiesisch", "w": ["Spanisch", "Französisch", "Englisch"]},
+  {"t": "mc", "q": "Wie heißt die Währung Japans?", "a": "Yen", "w": ["Won", "Yuan", "Rupie"]},
+  {"t": "est", "q": "Wie viele Einwohner hat das Saarland ungefähr? (Stand Ende 2025)", "a": 1007342, "u": "Einwohner"},
+  {"t": "est", "q": "Wie groß ist das Saarland ungefähr in Quadratkilometern?", "a": 2572, "u": "km²"},
+  {"t": "est", "q": "Wie viele Einwohner hat die Landeshauptstadt Saarbrücken ungefähr? (Stand 2023)", "a": 183509, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Gemeinden hat das Saarland?", "a": 52, "u": "Gemeinden"},
+  {"t": "est", "q": "Wie hoch ist der Dollberg ungefähr in Metern?", "a": 695, "u": "m"},
+  {"t": "est", "q": "In welchem Jahr wurde der Grundstein der Ludwigskirche gelegt?", "a": 1762, "u": ""},
+  {"t": "est", "q": "In welchem Jahr war die Ludwigskirche fertig gebaut?", "a": 1775, "u": ""},
+  {"t": "est", "q": "Seit welchem Jahr hat Saarbrücken Stadtrechte?", "a": 1322, "u": ""},
+  {"t": "est", "q": "In welchem Jahr wurde die Universität des Saarlandes gegründet?", "a": 1948, "u": ""},
+  {"t": "est", "q": "Wie viele Einwohner hat die Stadt Trier ungefähr?", "a": 110000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie groß ist Luxemburg ungefähr in Quadratkilometern?", "a": 2586, "u": "km²"},
+  {"t": "est", "q": "Wie lang ist die Saar ungefähr in Kilometern?", "a": 246, "u": "km"},
+  {"t": "est", "q": "Wie lang ist die Mosel ungefähr in Kilometern?", "a": 545, "u": "km"},
+  {"t": "est", "q": "Wie lang ist der Rhein ungefähr in Kilometern?", "a": 1230, "u": "km"},
+  {"t": "est", "q": "Wie lang ist die Elbe ungefähr in Kilometern?", "a": 1094, "u": "km"},
+  {"t": "est", "q": "Wie lang ist die Donau ungefähr in Kilometern?", "a": 2850, "u": "km"},
+  {"t": "est", "q": "Wie hoch ist die Zugspitze ungefähr in Metern?", "a": 2962, "u": "m"},
+  {"t": "est", "q": "Wie groß ist Deutschland ungefähr in Quadratkilometern?", "a": 357000, "u": "km²"},
+  {"t": "est", "q": "Wie viele Einwohner hat Deutschland ungefähr?", "a": 84000000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat Berlin ungefähr?", "a": 3700000, "u": "Einwohner"},
+  {"t": "est", "q": "In welchem Jahr trat das Saarland der Bundesrepublik bei?", "a": 1957, "u": ""},
+  {"t": "est", "q": "Wie viele Einwohner hat Luxemburg ungefähr?", "a": 670000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie hoch ist der Eiffelturm ungefähr in Metern?", "a": 330, "u": "m"},
+  {"t": "est", "q": "Wie hoch ist der Mount Everest ungefähr in Metern?", "a": 8849, "u": "m"},
+  {"t": "est", "q": "Wie viele Einwohner hat Österreich ungefähr?", "a": 9000000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat Frankreich ungefähr?", "a": 68000000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie groß ist die Schweiz ungefähr in Quadratkilometern?", "a": 41000, "u": "km²"},
+  {"t": "est", "q": "Wie viele Einwohner hat Hamburg ungefähr?", "a": 1900000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat München ungefähr?", "a": 1500000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat Köln ungefähr?", "a": 1080000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat Homburg ungefähr?", "a": 42000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat Merzig ungefähr?", "a": 29000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat Neunkirchen ungefähr?", "a": 46000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie hoch ist der Brocken ungefähr in Metern?", "a": 1141, "u": "m"},
+  {"t": "est", "q": "Wie lang ist die Weser ungefähr in Kilometern?", "a": 452, "u": "km"},
+  {"t": "est", "q": "Wie lang ist der Main ungefähr in Kilometern?", "a": 524, "u": "km"},
+  {"t": "est", "q": "Wie lang ist die Nahe ungefähr in Kilometern?", "a": 116, "u": "km"},
+  {"t": "est", "q": "Wie viele Mitgliedstaaten hat die Europäische Union (Stand 2025)?", "a": 27, "u": ""},
+  {"t": "est", "q": "Wie viele Einwohner hat das Saarland ungefähr?", "a": 1000000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat Metz ungefähr?", "a": 120000, "u": "Einwohner"},
+  {"t": "est", "q": "Wie viele Einwohner hat Straßburg ungefähr?", "a": 290000, "u": "Einwohner"}
+];
+function saarPick(rounds, used){
+  used = Array.isArray(used) ? used : [];
+  const all = SAAR_Q.map((x, i) => i);
+  const pool = (t, free) => sudShuffle(free.filter(i => SAAR_Q[i].t === t));
+  const nEst = Math.round(rounds * 0.3);
+  // Schätzfragen sind knapp: fehlen sie, werden Wissensfragen ergänzt
+  const take = free => { const e = pool('est', free).slice(0, nEst); return e.concat(pool('mc', free).slice(0, rounds - e.length)); };
+  let reset = false;
+  let pick = take(all.filter(i => !used.includes(i)));
+  if (pick.length < rounds) { reset = true; pick = take(all); }
+  return { qs: sudShuffle(pick), reset };
+}
+function saarOptions(q){ return q.t === 'mc' ? sudShuffle([q.a].concat(q.w)) : []; }
+function saarPhaseOf(i){ return SAAR_Q[i].t === 'mc' ? 'pick' : 'guess'; }
+function saarOrder(cur, n){ return Array.from({ length: n }, (_, k) => (cur + k) % n); }
+function saarCur(g){ return SAAR_Q[g.qs[g.qi]]; }
+function saarFmt(q, v){ return fmt(v) + (q.u ? ' ' + q.u : ''); }
+function saarAnswerText(q){ return q.t === 'mc' ? q.a : saarFmt(q, q.a); }
+// Sprachausgabe: nur aus einer Tipp-Aktion heraus, damit iPhone und Safari sie zulassen
+function saarSay(text){
+  const g = G(); if (!g || !g.voice) return;
+  try {
+    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'de-DE'; u.rate = 0.95;
+    const v = (speechSynthesis.getVoices() || []).find(x => /^de/i.test(x.lang));
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+function saarSayQuestion(){
+  const g = G(); if (!g || g.over) return;
+  const q = saarCur(g);
+  let text = q.q;
+  if (q.t === 'mc' && g.phase === 'pick') text += '. ' + g.opts[g.qi].map((o, k) => `Antwort ${k + 1}: ${o}`).join('. ');
+  if (q.t === 'est' && g.phase === 'guess') text += `. Am Zug ist ${g.players[g.order[g.gi]].name}.`;
+  saarSay(text);
+}
+function saarReadAnswer(g, q, lead){ saarSay(`${lead} Die richtige Antwort ist: ${saarAnswerText(q)}.`); }
+function saarPickAnswer(k){
+  const g = G(); if (!g || g.over || g.phase !== 'pick') return;
+  const q = saarCur(g), opt = g.opts[g.qi][k];
+  g.picked = k;
+  const ok = opt === q.a;
+  if (ok) g.players[g.cur].score += 1;
+  g.phase = 'reveal';
+  setMsg(ok ? `${g.players[g.cur].name} hat richtig geantwortet. +1 Punkt.` : `Leider falsch. Richtig ist: ${q.a}.`);
+  log(`Saarland Quiz: ${g.players[g.cur].name} ${ok ? 'richtig' : 'falsch'} (${q.q})`, 'saar');
+  render();
+  saarReadAnswer(g, q, ok ? 'Richtig!' : 'Leider falsch.');
+}
+function saarShowAnswer(){
+  const g = G(); if (!g || g.over || g.phase === 'reveal') return;
+  const q = saarCur(g);
+  g.phase = 'reveal'; g.picked = -1;
+  setMsg(`Richtige Antwort: ${saarAnswerText(q)}.`);
+  render();
+  saarReadAnswer(g, q, 'Antwort:');
+}
+function saarGuess(){
+  const g = G(); if (!g || g.over || g.phase !== 'guess') return;
+  const el = document.getElementById('saarIn');
+  const raw = el ? String(el.value).replace(/\s/g, '').replace(',', '.') : '';
+  const n = parseFloat(raw);
+  if (!isFinite(n)) { setMsg('Bitte eine Zahl eingeben.', true); render(); return; }
+  const who = g.order[g.gi];
+  g.guesses[who] = n; g.gi += 1;
+  if (g.gi < g.order.length) { setMsg(''); render(); saarSayQuestion(); return; }
+  // Auswertung: wer am nächsten dran ist, bekommt einen Punkt (bei Gleichstand alle)
+  const q = saarCur(g);
+  const diffs = Object.keys(g.guesses).map(k => [Number(k), Math.abs(g.guesses[k] - q.a)]);
+  const best = Math.min(...diffs.map(d => d[1]));
+  const winners = diffs.filter(d => d[1] === best).map(d => d[0]);
+  winners.forEach(i => { g.players[i].score += 1; });
+  g.phase = 'reveal';
+  const names = winners.map(i => g.players[i].name).join(' & ');
+  setMsg(`Am nächsten dran: ${names}. Richtige Antwort: ${saarFmt(q, q.a)}.`);
+  log(`Saarland Quiz Schätzung: ${names} am nächsten (${q.q})`, 'saar');
+  render();
+  saarSay(`Am nächsten dran ist ${names}. Die richtige Antwort ist: ${saarFmt(q, q.a)}.`);
+}
+function saarNext(){
+  const g = G(); if (!g || g.over) return;
+  if (g.phase !== 'reveal') return;
+  if (g.qi + 1 >= g.qs.length) {
+    g.over = true; g.phase = 'done';
+    recordWin('saar'); setMsg('Alle Fragen beantwortet.');
+    render(); celebrate();
+    return;
+  }
+  g.qi += 1;
+  g.cur = (g.cur + 1) % g.players.length;
+  g.phase = saarPhaseOf(g.qs[g.qi]);
+  g.picked = -1; g.guesses = {}; g.gi = 0;
+  g.order = saarOrder(g.cur, g.players.length);
+  setMsg('');
+  render();
+  saarSayQuestion();
+}
+function renderSaar(){
+  const g = G(), q = saarCur(g);
+  const n = g.players.length;
+  const who = g.players[g.cur].name;
+  const total = g.qs.length;
+  let body = '';
+  if (q.t === 'mc' && g.phase === 'pick') {
+    body = `<div class="sub">${esc(who)} ist am Zug.</div>
+      <div class="saaropts">${g.opts[g.qi].map((o, k) => `<button onclick="saarPickAnswer(${k})">${esc(o)}</button>`).join('')}</div>`;
+  } else if (q.t === 'est' && g.phase === 'guess') {
+    const guesser = g.players[g.order[g.gi]];
+    body = `<div class="sub">${esc(guesser.name)} schätzt (${g.gi + 1} von ${n}).</div>
+      <div class="saarguess"><input id="saarIn" type="text" inputmode="decimal" autocomplete="off" aria-label="Schätzung in ${esc(q.u || 'Zahl')}" placeholder="Zahl eingeben">
+      <span>${esc(q.u)}</span></div>
+      <button class="btn-primary big" onclick="saarGuess()">Schätzung abgeben</button>`;
+  } else if (g.phase === 'reveal') {
+    const ok = q.t === 'mc' ? g.picked >= 0 && g.opts[g.qi][g.picked] === q.a : null;
+    const verdict = q.t === 'mc' ? (ok ? '<div class="saarbox ok">Richtig!</div>' : (g.picked >= 0 ? '<div class="saarbox bad">Leider falsch.</div>' : '')) : '';
+    const list = q.t === 'est' ? `<ol class="saarlist">${g.order.filter(i => g.guesses[i] !== undefined).map(i =>
+      `<li><span>${esc(g.players[i].name)}</span><b>${esc(String(g.guesses[i]))} ${esc(q.u)}</b></li>`).join('')}</ol>` : '';
+    body = `${verdict}<div class="saarbox answer">Richtige Antwort: <b>${esc(saarAnswerText(q))}</b></div>${list}
+      <button class="btn-primary big" onclick="saarNext()">${g.qi + 1 >= total ? 'Auswertung anzeigen' : 'Nächste Frage'}</button>`;
+  }
+  const canShow = !g.over && g.phase !== 'reveal';
+  return `${header('Saarland Quiz', `Frage ${g.qi + 1} von ${total} · ${q.t === 'est' ? 'Schätzfrage' : 'Wissensfrage'}`, '<button class="btn-small" onclick="goHome()">← Start</button>')}
+  <main>
+    ${msgHtml()}
+    <section class="card saarcard"><h2>Frage</h2>
+      <p class="saarq">${esc(q.q)}</p>
+      <div class="actions">
+        <button onclick="saarSayQuestion()" aria-label="Frage vorlesen">🔊 Vorlesen</button>
+        ${canShow ? '<button onclick="saarShowAnswer()">Antwort anzeigen</button>' : ''}
+      </div>
+      ${body}
+    </section>
+    <section class="card"><h2>Punkte</h2><ol class="rank">${g.players.map((p, i) =>
+      `<li><span>${i === g.cur ? '▶ ' : ''}${esc(p.name)}</span><b>${p.score}</b></li>`).join('')}</ol></section>
+  </main>
+  <div class="panel"><button onclick="newGameTap()">${S.askNew ? 'Wirklich neues Quiz?' : 'Neues Quiz'}</button></div>`;
+}
+
 /* ---------- Einrichtung ---------- */
 function renderSetup(id){
   if (id === 'sud') return renderSudSetup();
   syncNames(id);
   const c = S.cfg[id];
   const gm = GAMES[id];
-  const playerOptions = id === 'qwixx' ? [2,3,4,5] : (id === 'just' ? [3,4,5,6,7] : [2,3,4,5,6,7,8]);
+  const playerOptions = id === 'qwixx' ? [2,3,4,5] : (id === 'just' ? [3,4,5,6,7] : (id === 'saar' ? [1,2,3,4,5,6,7,8] : [2,3,4,5,6,7,8]));
   const opts = playerOptions.map(n =>
     `<button aria-pressed="${n === c.count}" onclick="setCount('${id}',${n})">${n}</button>`).join('');
   const inputs = c.names.map((n, i) =>
@@ -1506,6 +1880,10 @@ function renderSetup(id){
     rules = `<div class="hint">Jedes Feld nur einmal. Kniffel-Joker-Regel und 35 Punkte Bonus ab 63 Punkten im oberen Teil sind aktiv.</div>`;
   } else if (id === 'qwixx') {
     rules = `<div class="hint">Für 2–5 Personen. Die Würfel werden manuell geworfen und hier eingetragen: zwei weiße und vier Farbwürfel. Alle können die weiße Summe ankreuzen; der aktive Spieler kann zusätzlich eine weiße Zahl plus Farbwürfel eintragen. Ohne Eintrag im eigenen Zug gibt es −5 Punkte.</div>`;
+  } else if (id === 'saar') {
+    rules = `<label class="field check"><input type="checkbox" ${c.voice ? 'checked' : ''} onchange="S.cfg.saar.voice=this.checked;render()"><span>Fragen und Antworten vorlesen</span></label>
+      <label class="field"><span>Anzahl Fragen</span><input type="number" inputmode="numeric" min="4" max="20" value="${c.rounds}" oninput="S.cfg.saar.rounds=Math.min(20,Math.max(4,parseInt(this.value,10)||10))"></label>
+      <div class="hint">Mischung aus Wissensfragen und Schätzfragen. Bei Wissensfragen ist nur der Spieler am Zug dran. Bei Schätzfragen gibt die Zahl, die der Lösung am nächsten liegt, den Punkt. Bei falscher Wahl oder über „Antwort anzeigen“ erscheint die richtige Antwort.</div>`;
   } else if (id === 'just') {
     rules = `<div class="hint">Kooperativ für 3–7 Personen. Verwendet die Karten aus dem Originalspiel. Der Ratende wechselt pro Karte. Richtig = +1 Punkt, Weiter = eine Karte weg, falsch = zwei Karten weg. Ziel ist eine hohe Team-Punktzahl aus 13 Karten.</div>`;
   } else {
@@ -1806,7 +2184,7 @@ function renderStats(){
   const names = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
   const cell = (n, id) => wins.filter(w => w.name === n && gidOf(w) === id).length;
   const table = names.length ? `<div class="vscroll"><table class="stbl">
-      <tr><th>Spieler</th>${GIDS.map(id => `<th>${({w10:'10.000', pig:'Schwein', rom:'Rommé', kn:'Kniffel', qwixx:'Qwixx', just:'Just One', sud:'Sudoku'})[id]}</th>`).join('')}</tr>
+      <tr><th>Spieler</th>${GIDS.map(id => `<th>${({w10:'10.000', pig:'Schwein', rom:'Rommé', kn:'Kniffel', qwixx:'Qwixx', just:'Just One', sud:'Sudoku', saar:'Saarland Quiz'})[id]}</th>`).join('')}</tr>
       ${names.map(n => `<tr><td>${esc(n)}</td>${GIDS.map(id => `<td>${cell(n, id)}</td>`).join('')}</tr>`).join('')}
     </table></div>` : '<div class="sub">Noch keine Siege.</div>';
 
@@ -1860,6 +2238,7 @@ function render(fromRemote){
     else if (S.gid === 'qwixx') html = renderQwixx();
     else if (S.gid === 'just') html = renderJust();
     else if (S.gid === 'sud') html = renderSud();
+    else if (S.gid === 'saar') html = renderSaar();
     else html = renderRom();
   }
   else if (S.view === 'poker') html = renderPoker();
