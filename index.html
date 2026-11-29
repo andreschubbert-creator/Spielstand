@@ -1270,6 +1270,12 @@ function renderCards(g, meta, rankAsc, onPick){
 }
 
 /* ---------- Startseite ---------- */
+function runningHtml(){
+  const run = GIDS.filter(id => S.games[id] && !S.games[id].over);
+  if (!run.length) return '';
+  return `<section class="card" aria-label="Laufende Spiele"><h2>Läuft gerade</h2><div class="glist">${run.map(id =>
+    `<button class="gcard live" onclick="openGame('${id}')"><span class="gicon" aria-hidden="true">${GAMES[id].icon}</span><span class="gtext"><b>${esc(GAMES[id].title)}</b><span>Tippen, um mitzuspielen</span></span><span class="gtag live">läuft</span></button>`).join('')}</div></section>`;
+}
 function renderHome(){
   const cards = GIDS.map(id => {
     const gm = GAMES[id];
@@ -1287,6 +1293,7 @@ function renderHome(){
   <main class="home">
     ${dbWarnHtml()}${msgHtml()}
     ${spotifyHomeControls()}
+    ${runningHtml()}
     <div class="glist">${cards}${pokerCardHtml()}</div>
   </main>`;
 }
@@ -2271,7 +2278,7 @@ const APP_VERSION = 'Build 28.11.2026 21:36';
 const SYNC_KEY = 'wuerfelspiel-sync-v1';
 const SYNC_DEFAULT_URL = 'https://spielesammlung-2c47e-default-rtdb.firebaseio.com';
 const SYNC_DEFAULT_ROOM = 'TogetherGames';
-let syncES = null, syncTimer = null;
+let syncES = null, syncTimer = null, syncSeen = false;
 function syncLoadCfg(){
   // Standard-Datenbank und Raum; gespeicherte Angaben haben Vorrang, wenn sie nicht leer sind
   S.sync = { url: SYNC_DEFAULT_URL, room: SYNC_DEFAULT_ROOM, on: false, state: 'off' };
@@ -2307,30 +2314,34 @@ function syncLocalChange(){
   if (f === S.syncLast) return;
   S.syncLast = f;
   S.rev = Date.now();
-  if (S.sync.on) { clearTimeout(syncTimer); syncTimer = setTimeout(syncPushNow, 250); }
+  if (S.sync.on) { S.syncDirty = true; clearTimeout(syncTimer); syncTimer = setTimeout(syncPushNow, 250); }
 }
 function syncPushNow(){
   clearTimeout(syncTimer); syncTimer = null;
   if (!S.sync.on || !syncValid()) return;
-  fetch(syncBase() + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev: S.rev, data: snapshot() }) })
-    .then(r => { if (!r.ok) throw new Error('Speichern abgelehnt (HTTP ' + r.status + '). Prüfe die Firebase-Regeln.'); S.sync.state = 'on'; S.sync.err = ''; syncUpdateStatus(); })
+  const rev = S.rev, data = snapshot();
+  fetch(syncBase() + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev, data }) })
+    .then(r => { if (!r.ok) throw new Error('Speichern abgelehnt (HTTP ' + r.status + '). Prüfe die Firebase-Regeln.'); S.syncRemoteRev = rev; if (S.rev === rev) S.syncDirty = false; S.sync.state = 'on'; S.sync.err = ''; syncUpdateStatus(); })
     .catch(e => { S.sync.state = 'error'; S.sync.err = String(e.message || e); syncUpdateStatus(); });
 }
+// Regel: Beim Verbinden gilt der Stand im Raum. Danach übernimmt das Gerät fremde Änderungen,
+// solange es selbst nichts Ungesichertes hat. Uhrzeiten der Geräte spielen keine Rolle mehr.
 function syncHandleNode(node){
   if (!S.sync.on) return;
   S.sync.state = 'on'; S.sync.err = '';
-  if (!node || !node.data) { syncPushNow(); return; }
-  const localRev = S.rev || 0, remoteRev = node.rev || 0;
-  const localEmpty = !S.wins.length && !S.journal.length && GIDS.every(id => !S.games[id]);
-  if (localEmpty || remoteRev > localRev) {
+  if (!node || !node.data) { syncPushNow(); syncSeen = true; return; }
+  const remoteRev = node.rev || 0;
+  const changedElsewhere = remoteRev !== S.syncRemoteRev;
+  if (!syncSeen || (changedElsewhere && !S.syncDirty)) {
     clearTimeout(syncTimer); syncTimer = null;
     applyData(node.data);
-    S.rev = remoteRev;
+    S.rev = remoteRev; S.syncRemoteRev = remoteRev; S.syncDirty = false;
     S.syncLast = syncFingerprint();
     render(true);
-  } else if (remoteRev < localRev) {
+  } else if (S.syncDirty) {
     syncPushNow();
   }
+  syncSeen = true;
   syncUpdateStatus();
 }
 function syncOnEvent(e){
@@ -2345,6 +2356,7 @@ function syncConnect(){
   if (r) S.sync.room = r.value.trim();
   if (!syncValid()) { setMsg('Bitte eine Datenbank-Adresse (https://…firebaseio.com) und einen Raumcode (4–40 Zeichen, Buchstaben, Zahlen, Bindestrich) eintragen.', true); render(); return; }
   syncDisconnect(true);
+  syncSeen = false; S.syncRemoteRev = undefined;
   S.sync.on = true; S.sync.state = 'connecting'; syncSaveCfg();
   syncES = new EventSource(syncBase() + '.json');
   syncES.addEventListener('open', () => { S.sync.state = 'on'; syncUpdateStatus(); });
