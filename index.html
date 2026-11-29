@@ -473,7 +473,7 @@ function openGame(id){
 }
 // Nebenansichten (Einstellungen, Statistik, Verlauf) merken die Seite davor
 function go(v){
-  if (!['settings', 'stats', 'journal'].includes(S.view)) S.prev = S.view;
+  if (!['settings', 'stats', 'journal', 'help'].includes(S.view)) S.prev = S.view;
   S.view = v; S.askNew = false; S.askReset = false; S.msg = '';
   render();
 }
@@ -601,7 +601,7 @@ function header(title, sub, extra){
   return `
   <header>
     <div><h1>${title}</h1><div class="sub">${sub}</div></div>
-    <div class="hbtns">${extra || ''}<button class="icon-btn" aria-label="Einstellungen" title="Einstellungen" onclick="openSettings()">⚙</button></div>
+    <div class="hbtns">${extra || ''}${helpBtnHtml()}<button class="icon-btn" aria-label="Einstellungen" title="Einstellungen" onclick="openSettings()">⚙</button></div>
   </header>`;
 }
 function msgHtml(){
@@ -1342,6 +1342,83 @@ function runningHtml(){
   return `<section class="card" aria-label="Laufende Spiele"><h2>Läuft gerade</h2><div class="glist">${run.map(id =>
     `<button class="gcard live" onclick="openGame('${id}')"><span class="gicon" aria-hidden="true">${GAMES[id].icon}</span><span class="gtext"><b>${esc(GAMES[id].title)}</b><span>Tippen, um mitzuspielen</span></span><span class="gtag live">läuft</span></button>`).join('')}</div></section>`;
 }
+/* ---------- Anleitungen ---------- */
+const HELP = {
+  w10: { title: 'Würfelspiel 10.000', goal: 'Wer zuerst das Ziel (Standard 10.000 Punkte) erreicht, gewinnt sofort.', rules: [
+    'Reihum würfelt jeder Spieler und sammelt die Punkte seines Zuges.',
+    'Die Punkte werden über Schnellknöpfe, Eingabefeld oder „Drilling“ eingetragen. Drilling: eine 1 zählt 1000, sonst Augenzahl × 100. Jeder weitere gleiche Würfel verdoppelt den Wert.',
+    'Zug beenden schreibt die Punkte gut. Ein Fehlwurf bringt für diesen Zug 0 Punkte.',
+    'Optional „Einstieg“: Wer noch nicht gepunktet hat, braucht im Zug mindestens den Einstiegswert. Darunter verfallen die Punkte.',
+    'Rückgängig macht die letzte Aktion.'] },
+  pig: { title: 'Schweinchenspiel', goal: 'Wer zuerst die Zielpunkte (Standard 100) gehalten hat, gewinnt.', rules: [
+    'Man würfelt mit einem Würfel und sammelt die Augen im Zug.',
+    'Wer eine 1 würfelt, verliert alle Punkte dieses Zuges, und der nächste Spieler ist dran.',
+    'Wer hält, übernimmt die Zugpunkte in seinen Stand. Dann ist der nächste Spieler dran.'] },
+  rom: { title: 'Rommé', goal: 'Gewonnen hat, wer die wenigsten Schlechtpunkte hat. Das Spiel endet, sobald ein Spieler das Limit (Standard 1000) erreicht.', rules: [
+    'Gelegt und ausgespielt wird am Tisch. Die App rechnet nur die Punkte.',
+    'Wer ausgeht, wird ausgewählt. Bei den anderen werden die Restwerte ihrer Karten eingetragen. Der Rechner hilft dabei: Zahlen 2 bis 10 zählen ihren Wert, Bild 10, Ass 11, Joker 20.',
+    'Ist der Gewinner „in der Hand“ ausgegangen, werden die Restwerte der anderen verdoppelt.'] },
+  kn: { title: 'Kniffel', goal: '13 Runden, 13 Felder pro Blatt. Jedes Feld wird nur einmal genutzt. Die höchste Summe gewinnt.', rules: [
+    'Man würfelt fünfmal, trägt die fünf Würfel ein und wählt dann ein freies Feld.',
+    'Oben zählen Einer bis Sechser die Augenzahl. Ab 63 Punkten im oberen Teil gibt es 35 Bonuspunkte.',
+    'Unten: Dreierpasch und Viererpasch zählen die Augensumme. Full House 25, Kleine Straße 30, Große Straße 40, Kniffel 50, Chance zählt die Augensumme.',
+    'Jeder weitere Kniffel nach einem gewerteten Kniffel bringt 100 Bonuspunkte. Ist das Feld der Augenzahl oben noch frei, muss der Kniffel dort eingetragen werden (Joker-Regel). Ist es belegt, zählt der Kniffel als Joker im unteren Teil: Full House 25, Kleine Straße 30, Große Straße 40.',
+    '„Streichen“ trägt für das gewählte Feld 0 Punkte ein.'] },
+  qwixx: { title: 'Qwixx', goal: 'Zahlen in den vier Farbreihen von links nach rechts ankreuzen. Das Spiel endet, wenn zwei Farbreihen geschlossen sind oder ein Spieler vier Fehlwürfe hat.', rules: [
+    'Rot und Gelb laufen von 2 nach 12. Grün und Blau laufen von 12 nach 2.',
+    'Die zwei weißen Würfel gelten für alle: Ihre Summe darf jeder ankreuzen. Der aktive Spieler darf zusätzlich eine Farbe mit einem weißen Würfel ankreuzen.',
+    'Zahlen dürfen übersprungen werden, aber nicht zurückgegangen. Das Schlussfeld (12 bzw. 2) darf erst angekreuzt werden, wenn in der Reihe schon mindestens fünf Kreuze sind. Mit dem Schlussfeld ist die Reihe geschlossen.',
+    'Wer in seinem Zug nichts ankreuzt, bekommt −5 Punkte. Das n-te Kreuz einer Reihe zählt n Punkte, also 1, 3, 6, 10 und so weiter.'] },
+  just: { title: 'Just One', goal: 'Gemeinsam Begriffe erraten. Das Team sammelt Punkte, bis alle 13 Karten gespielt sind.', rules: [
+    'Ein Spieler rät, die anderen geben Hinweise. Der Rater wechselt reihum.',
+    'Richtig: Team +1 Punkt, die Karte ist erledigt. Weiter: Karte ohne Punkt ablegen. Falsch: zwei Karten fallen weg.',
+    'Die App zählt Punkte und Karten im Vorrat. Doppelte Hinweise streichen die Spieler selbst.'] },
+  sud: { title: 'Sudoku', goal: 'Jede Zahl von 1 bis 9 kommt in jeder Zeile, jeder Spalte und jedem 3×3-Block genau einmal vor.', rules: [
+    'Feld antippen, dann Zahl wählen. Am Computer gehen auch Zifferntasten und Pfeiltasten.',
+    '„Hilfe“ setzt eine richtige Zahl ins markierte oder nächste offene Feld. Das zählt als Hilfe.',
+    '„Möglichkeiten“ zeigt in leeren Feldern die noch passenden Zahlen.',
+    '„Fehler prüfen“ markiert falsche Eingaben rot.',
+    'Die Zeit läuft bis zur vollständigen Lösung.'] },
+  saar: { title: 'Saarland Quiz', goal: 'Wissens- und Schätzfragen rund um das Saarland und die Großregion. Wer die meisten Punkte hat, gewinnt.', rules: [
+    'Bei Wissensfragen wählt der Spieler am Zug eine von vier Antworten. Richtig gibt einen Punkt.',
+    'Bei Schätzfragen schätzen die Spieler der Reihe nach. Wer der richtigen Zahl am nächsten liegt, bekommt den Punkt.',
+    '„Antwort anzeigen“ oder eine falsche Wahl zeigt die richtige Antwort.',
+    '„Vorlesen“ spricht Frage und Antworten vor. Das lässt sich unter den Regeln des Quiz ein- und ausschalten.',
+    'Fragen wiederholen sich erst, wenn alle gespielt wurden.'] },
+  poker: { title: 'Poker (Texas Hold\'em)', goal: 'Wer mit den eigenen zwei Karten und den fünf Gemeinschaftskarten die beste Fünf-Karten-Hand bildet, gewinnt den Pot.', rules: [
+    'Alle Geräte geben denselben Tischcode ein und sitzen am selben Tisch.',
+    'Jeder bekommt zwei verdeckte Karten. Dann folgen drei Gemeinschaftskarten (Flop), eine (Turn) und eine (River).',
+    'Pro Runde kann man checken, setzen, mitgehen, erhöhen, passen oder All-in gehen.',
+    'Der Geber steuert die Computer-Spieler. Sie erscheinen nur zwischen den Händen.',
+    'Bei Gleichstand wird der Pot geteilt.'] }
+};
+function openHelp(gid){ S.helpGid = gid || null; go('help'); }
+function helpBtnHtml(){
+  let gid;
+  if (S.view === 'home' || S.view === 'settings') gid = null;
+  else if (S.view === 'help') return '';
+  else if (S.view === 'poker') gid = 'poker';
+  else if ((S.view === 'game' || S.view === 'setup') && S.gid && HELP[S.gid]) gid = S.gid;
+  else return '';
+  return `<button class="btn-small" onclick="openHelp(${gid ? "'" + gid + "'" : 'null'})">${gid ? 'Anleitung' : 'Anleitungen'}</button>`;
+}
+function renderHelp(){
+  const ids = S.helpGid && HELP[S.helpGid] ? [S.helpGid] : Object.keys(HELP);
+  const single = ids.length === 1;
+  const title = single ? HELP[ids[0]].title : 'Alle Spiele';
+  const body = ids.map(id => {
+    const h = HELP[id];
+    return `<section class="card help"><details ${single ? 'open' : ''}><summary><b>${esc(h.title)}</b></summary>
+      <p>${esc(h.goal)}</p>
+      <ul>${h.rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+    </details></section>`;
+  }).join('');
+  return `${header('Anleitung', esc(title), `<button class="btn-small" onclick="goBack()">← Zurück</button>`)}
+  <main>
+    ${body}
+  </main>`;
+}
+
 function renderHome(){
   const cards = GIDS.map(id => {
     const gm = GAMES[id];
@@ -2253,6 +2330,7 @@ function render(fromRemote){
     else if (S.gid === 'saar') html = renderSaar();
     else html = renderRom();
   }
+  else if (S.view === 'help') html = renderHelp();
   else if (S.view === 'poker') html = renderPoker();
   else html = renderHome();
   } catch (e) {
