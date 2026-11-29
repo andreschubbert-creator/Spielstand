@@ -230,7 +230,7 @@ summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:36px;display
 .sw{display:flex;width:100%;height:26px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
 .sw i{flex:1;display:block}
 /* Poker */
-.pkc{display:inline-block;background:#fff;color:#111;border-radius:6px;padding:4px 6px;margin:2px;font-weight:700;font-size:16px;min-width:34px;text-align:center}
+.pkc{display:inline-block;background:#fff;color:#111;border-radius:8px;padding:6px 9px;margin:3px;font-weight:700;font-size:clamp(24px,7vw,32px);line-height:1.1;min-width:clamp(46px,13vw,62px);text-align:center}
 .pkc.red{color:#c4262e}
 .pkc.back{background:var(--surf2);color:var(--muted)}
 .board{display:flex;flex-wrap:wrap;gap:4px;min-height:34px;align-items:center}
@@ -248,17 +248,37 @@ summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:36px;display
 /* Just One: kooperativer Teamzähler */
 .justScore{text-align:center}.justScore .trophy{font-size:32px}.justScore .winscore{font-size:44px}.justScore .winscore small{font-size:18px;color:var(--muted)}.justmeter{height:12px;border-radius:99px;background:var(--surf2);overflow:hidden;margin:10px 0}.justmeter span{display:block;height:100%;background:var(--accent);border-radius:inherit}.justcounts{display:flex;justify-content:space-around;gap:8px;font-size:12px;color:var(--muted)}.justcounts b{display:block;color:var(--ink);font-size:16px}.justGuesser{font-size:24px;font-weight:800;margin:3px 0}.justCards{display:grid;grid-template-columns:repeat(13,1fr);gap:3px;margin:6px 0}.justcard{font-size:12px;text-align:center}.justcard.left{color:var(--gold)}.justcard.used{color:var(--muted);opacity:.5}.justActions{display:grid;grid-template-columns:1fr;gap:7px}.justActions button{min-height:52px;font-weight:700}
 @media (min-width:480px){.justActions{grid-template-columns:repeat(3,1fr)}}
+
+/* Sudoku */
+.sudgrid{display:grid;grid-template-columns:repeat(9,1fr);width:min(100%,430px);margin:6px auto;border:2px solid var(--muted);border-radius:8px;overflow:hidden}
+.sc{aspect-ratio:1;display:flex;align-items:center;justify-content:center;padding:0;margin:0;background:var(--surf);color:inherit;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font:inherit;font-size:clamp(18px,5.2vw,24px);font-weight:500;cursor:pointer;min-width:0}
+.sc.rb{border-right:2px solid var(--muted)}
+.sc.bb{border-bottom:2px solid var(--muted)}
+.sc.given{font-weight:800}
+.sc.peer{background:var(--surf2)}
+.sc.same{background:var(--active-bg)}
+.sc.sel{background:var(--accent);color:#fff}
+.sc.bad{color:#c4262e}
+.sc:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.cand{display:grid;grid-template-columns:repeat(3,1fr);width:100%;height:100%;font-size:9px;line-height:1;color:var(--muted);padding:2px;box-sizing:border-box}
+.cand i{font-style:normal;display:flex;align-items:center;justify-content:center}
+.sudpad{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;width:min(100%,430px);margin:8px auto}
+.sudpad button{min-height:46px;font-size:18px;font-weight:700}
+.sudtools{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0}
+.sudtools button[aria-pressed="true"]{outline:2px solid var(--accent)}
+@media (prefers-reduced-motion: reduce){ .sc{transition:none} }
 </style>
 </head>
 <body>
 <div class="app" id="root"></div>
 <script>
 const KEY = 'wuerfelspiel-10000-db-v1';
-const GIDS = ['w10', 'pig', 'rom', 'kn', 'qwixx', 'just'];
+const GIDS = ['w10', 'pig', 'rom', 'kn', 'qwixx', 'just', 'sud'];
 const GAMES = {
   w10: { title: 'Würfelspiel 10.000', icon: '🎲', desc: 'Punkte würfeln, Ziel 10.000. Wer es zuerst erreicht, gewinnt sofort.' },
   pig: { title: 'Schweinchenspiel', icon: '🐷', desc: 'Ein Würfel. Eine 1 kostet den ganzen Zug. Wer zuerst 100 Punkte gehalten hat, gewinnt.' },
   rom: { title: 'Rommé', icon: '🃏', desc: 'Deutsches Rommé mit Auslegen. Schlechtpunkte, die niedrigste Summe gewinnt.' },
+  sud: { title: 'Sudoku', icon: '🔢', desc: 'Zahlen 1–9 in jedes Feld: jede Zahl einmal pro Zeile, Spalte und 3×3-Block. Leicht, mittel oder schwer, mit Hilfe.' },
   kn: { title: 'Kniffel', icon: '🎯', desc: 'Dreizehn Runden, dreizehn Felder pro Blatt. Jedes Feld nur einmal. Höchste Summe gewinnt.' },
   qwixx: { title: 'Qwixx', icon: '🎲', desc: 'Nominiert für Spiel des Jahres 2013. Zahlen in vier Reihen ankreuzen – alle sind bei jedem Wurf dabei.' },
   just: { title: 'Just One', icon: '💡', desc: 'Spiel des Jahres 2019. Gemeinsam Begriffe erraten und bis zu 13 Punkte sammeln.' }
@@ -272,7 +292,8 @@ function defaultCfg(){
     rom: { count: 2, names: DEFAULT_NAMES.slice(), limit: 1000 },
     kn: { count: 2, names: DEFAULT_NAMES.slice() },
     qwixx: { count: 2, names: DEFAULT_NAMES.slice() },
-    just: { count: 3, names: ['Melanie', 'André', 'Spieler 3'] }
+    just: { count: 3, names: ['Melanie', 'André', 'Spieler 3'] },
+    sud: { count: 1, names: ['Spieler'], level: 'mittel' }
   };
 }
 
@@ -281,8 +302,8 @@ const S = {
   gid: null,
   prev: 'home',
   cfg: defaultCfg(),
-  games: { w10: null, pig: null, rom: null, kn: null, qwixx: null, just: null },
-  hist: { w10: [], pig: [], rom: [], kn: [], qwixx: [], just: [] },
+  games: { w10: null, pig: null, rom: null, kn: null, qwixx: null, just: null, sud: null },
+  hist: { w10: [], pig: [], rom: [], kn: [], qwixx: [], just: [], sud: [] },
   wins: [],
   archive: [],
   journal: [],
@@ -611,6 +632,9 @@ function startGame(id){
   } else if (id === 'qwixx') {
     players.forEach(p => { p.rows = { red: [], yellow: [], green: [], blue: [] }; p.penalties = 0; });
     g = Object.assign(base, { roll: null, closed: { red:false, yellow:false, green:false, blue:false }, turnMarks: null, viewPlayer: 0 });
+  } else if (id === 'sud') {
+    const m = sudMake(c.level);
+    g = Object.assign(base, { level: c.level, puz: m.puz, sol: m.sol, grid: m.puz.slice(), sel: -1, hints: 0, check: false, showCand: false, started: Date.now(), elapsed: 0 });
   } else if (id === 'just') {
     g = Object.assign(base, { teamScore: 0, successes: 0, misses: 0, passes: 0, cardsLeft: 13 });
     players.forEach(p => { p.score = 0; });
@@ -631,6 +655,7 @@ function startGame(id){
   if (id === 'pig') info += ` · Ziel ${fmt(g.target)}`;
   if (id === 'rom') info += ` · Limit ${fmt(g.limit)}`;
   if (id === 'kn') info += ' · 13 Runden';
+  if (id === 'sud') info += ` · ${SUD_LEVELS[g.level].label}`;
   if (id === 'qwixx') info += ' · 4 Farbreihen';
   if (id === 'just') info += ' · 13 Karten';
   log(info, id);
@@ -1266,8 +1291,148 @@ function renderHome(){
   </main>`;
 }
 
+/* ---------- Sudoku ---------- */
+const SUD_LEVELS = { leicht: { clues: 40, label: 'Leicht' }, mittel: { clues: 32, label: 'Mittel' }, schwer: { clues: 26, label: 'Schwer' } };
+function sudOk(b, i, v){
+  const r = (i / 9) | 0, c = i % 9;
+  for (let k = 0; k < 9; k++) { if (b[r * 9 + k] === v || b[k * 9 + c] === v) return false; }
+  const br = r - r % 3, bc = c - c % 3;
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) if (b[(br + y) * 9 + bc + x] === v) return false;
+  return true;
+}
+function sudCount(b, limit){
+  let n = 0;
+  const rec = () => {
+    const i = b.indexOf(0);
+    if (i < 0) { n++; return; }
+    for (let v = 1; v <= 9 && n < limit; v++) { if (sudOk(b, i, v)) { b[i] = v; rec(); b[i] = 0; } }
+  };
+  rec();
+  return n;
+}
+function sudShuffle(a){ for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function sudFill(b){
+  const i = b.indexOf(0); if (i < 0) return true;
+  for (const v of sudShuffle([1,2,3,4,5,6,7,8,9])) { if (sudOk(b, i, v)) { b[i] = v; if (sudFill(b)) return true; b[i] = 0; } }
+  return false;
+}
+function sudMake(level){
+  const target = SUD_LEVELS[level].clues;
+  const sol = new Array(81).fill(0); sudFill(sol);
+  const puz = sol.slice(); let clues = 81;
+  for (const i of sudShuffle([...Array(81).keys()])) {
+    if (clues <= target) break;
+    const keep = puz[i]; puz[i] = 0;
+    if (sudCount(puz.slice(), 2) !== 1) puz[i] = keep; else clues--;
+  }
+  return { puz, sol };
+}
+function sudSel(i){ const g = G(); if (!g || g.over) return; g.sel = i; render(); }
+function sudSet(v){
+  const g = G(); if (!g || g.over || g.sel < 0 || g.puz[g.sel]) return;
+  g.grid[g.sel] = v; sudAfter(g);
+}
+function sudAfter(g){
+  if (g.grid.every((v, i) => v === g.sol[i])) { g.over = true; g.elapsed = Date.now() - g.started; log(`Sudoku gelöst (${SUD_LEVELS[g.level].label}) in ${sudTime(g.elapsed)}`, 'sud'); }
+  setMsg(''); render();
+}
+function sudHint(){
+  const g = G(); if (!g || g.over) return;
+  let i = g.sel;
+  if (i < 0 || g.puz[i] || g.grid[i] === g.sol[i]) i = g.grid.findIndex((v, k) => !g.puz[k] && v !== g.sol[k]);
+  if (i < 0) { setMsg('Alle Felder sind bereits richtig.'); render(); return; }
+  g.grid[i] = g.sol[i]; g.sel = i; g.hints++;
+  setMsg(`Tipp: Zeile ${((i / 9) | 0) + 1}, Spalte ${(i % 9) + 1} ist ${g.sol[i]}.`);
+  sudAfter(g);
+}
+function sudToggle(key){ const g = G(); if (!g) return; g[key] = !g[key]; render(); }
+function sudTime(ms){ const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function setSudLevel(l){ S.cfg.sud.level = l; render(); }
+function sudKey(e){
+  const g = G();
+  if (!g || S.view !== 'game' || S.gid !== 'sud' || g.over) return;
+  if (e.target && e.target.closest && e.target.closest('input,textarea,select')) return;
+  if (/^[1-9]$/.test(e.key)) { if (g.sel < 0) g.sel = 0; sudSet(+e.key); e.preventDefault(); return; }
+  if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') { if (g.sel < 0) g.sel = 0; sudSet(0); e.preventDefault(); return; }
+  const dirs = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
+  if (dirs[e.key]) {
+    const [dr, dc] = dirs[e.key];
+    const r0 = g.sel < 0 ? 0 : ((g.sel / 9) | 0), c0 = g.sel < 0 ? 0 : g.sel % 9;
+    const r = Math.min(8, Math.max(0, r0 + dr)), c = Math.min(8, Math.max(0, c0 + dc));
+    g.sel = r * 9 + c; e.preventDefault(); render();
+  }
+}
+document.addEventListener('keydown', sudKey);
+function renderSudSetup(){
+  const c = S.cfg.sud;
+  const levels = Object.keys(SUD_LEVELS).map(k =>
+    `<button aria-pressed="${c.level === k}" onclick="setSudLevel('${k}')">${SUD_LEVELS[k].label}</button>`).join('');
+  return `${header('Sudoku', 'Einrichtung', `<button class="btn-small" onclick="goHome()">← Start</button>`)}
+  <main>
+    ${dbWarnHtml()}${msgHtml()}
+    <section class="card"><h2>Schwierigkeit</h2><div class="seg">${levels}</div>
+      <div class="hint">Leicht: 40 Vorgaben · Mittel: 32 · Schwer: 26. Jedes Rätsel hat genau eine Lösung.</div></section>
+    <section class="card"><h2>Hilfe</h2><div class="hint">„Hilfe“ setzt das markierte Feld richtig ein (oder das nächste offene Feld). „Möglichkeiten“ zeigt in leeren Feldern die noch passenden Zahlen. „Fehler prüfen“ markiert falsche Eingaben rot.</div></section>
+    <button class="btn-primary big" onclick="startGame('sud')">Rätsel starten</button>
+  </main>`;
+}
+function renderSud(){
+  const g = G(), sel = g.sel;
+  const selR = sel < 0 ? -1 : ((sel / 9) | 0), selC = sel < 0 ? -1 : sel % 9;
+  const selBox = sel < 0 ? -1 : (Math.floor(selR / 3) * 3 + Math.floor(selC / 3));
+  const selVal = sel < 0 ? 0 : g.grid[sel];
+  let cells = '';
+  for (let i = 0; i < 81; i++) {
+    const r = (i / 9) | 0, c = i % 9;
+    const given = g.puz[i] !== 0, v = g.grid[i];
+    const box = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+    const peer = sel >= 0 && i !== sel && (r === selR || c === selC || box === selBox);
+    const cls = ['sc'];
+    if (c === 2 || c === 5) cls.push('rb');
+    if (r === 2 || r === 5) cls.push('bb');
+    if (given) cls.push('given');
+    if (i === sel) cls.push('sel');
+    else if (peer) cls.push('peer');
+    if (selVal && v === selVal && i !== sel) cls.push('same');
+    if (g.check && !given && v && v !== g.sol[i]) cls.push('bad');
+    let inner = v ? v : '';
+    if (!v && g.showCand) {
+      const cands = [];
+      for (let n = 1; n <= 9; n++) cands.push(`<i>${sudOk(g.grid, i, n) ? n : ''}</i>`);
+      inner = `<span class="cand" aria-hidden="true">${cands.join('')}</span>`;
+    }
+    const label = `Zeile ${r + 1}, Spalte ${c + 1}${v ? ', Wert ' + v : ', leer'}${given ? ', Vorgabe' : ''}`;
+    cells += `<button class="${cls.join(' ')}" aria-label="${label}" onclick="sudSel(${i})">${inner}</button>`;
+  }
+  const pad = [1,2,3,4,5,6,7,8,9].map(n => `<button onclick="sudSet(${n})" aria-label="Zahl ${n}">${n}</button>`).join('')
+    + `<button onclick="sudSet(0)" aria-label="Feld leeren">⌫</button>`;
+  return `${header('Sudoku', `${SUD_LEVELS[g.level].label} · Hilfen ${g.hints}`, '<button class="btn-small" onclick="goHome()">← Start</button>')}
+  <main>
+    ${msgHtml()}
+    <section class="card"><h2>Rätsel</h2>
+      <div class="sudgrid" role="grid" aria-label="Sudoku-Feld">${cells}</div>
+      <div class="sudtools">
+        <button class="btn-small" onclick="sudHint()">Hilfe</button>
+        <button class="btn-small" aria-pressed="${g.showCand}" onclick="sudToggle('showCand')">Möglichkeiten</button>
+        <button class="btn-small" aria-pressed="${g.check}" onclick="sudToggle('check')">Fehler prüfen</button>
+      </div>
+    </section>
+    <div class="sudpad">${pad}</div>
+    <div class="panel"><button onclick="newGameTap()">${S.askNew ? 'Wirklich neues Rätsel?' : 'Neues Rätsel'}</button></div>
+  </main>`;
+}
+function renderSudWin(){
+  const g = S.games.sud;
+  return `${header('Sudoku', 'Gelöst')}
+    <main><section class="card win"><div class="trophy">🔢</div><h2 class="wintitle">Gelöst!</h2>
+    <div class="winscore">${sudTime(g.elapsed)}</div>
+    <div class="sub">${SUD_LEVELS[g.level].label} · Hilfen ${g.hints}</div></section></main>
+    <div class="panel"><button class="btn-primary big" onclick="newGameTap()">${S.askNew ? 'Wirklich neues Rätsel?' : 'Neues Rätsel'}</button><button class="big" onclick="goHome()">Zur Startseite</button></div>`;
+}
+
 /* ---------- Einrichtung ---------- */
 function renderSetup(id){
+  if (id === 'sud') return renderSudSetup();
   syncNames(id);
   const c = S.cfg[id];
   const gm = GAMES[id];
@@ -1468,6 +1633,7 @@ function renderRom(){
 /* ---------- Spielende ---------- */
 function renderWin(id){
   const g = S.games[id];
+  if (id === 'sud') return renderSudWin();
   if (id === 'just') {
     const names = g.players.map(p => esc(p.name)).join(' · ');
     return `${header('Spielende', 'Just One · Team-Ergebnis')}
@@ -1592,7 +1758,7 @@ function renderStats(){
   const names = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
   const cell = (n, id) => wins.filter(w => w.name === n && gidOf(w) === id).length;
   const table = names.length ? `<div class="vscroll"><table class="stbl">
-      <tr><th>Spieler</th>${GIDS.map(id => `<th>${({w10:'10.000', pig:'Schwein', rom:'Rommé', kn:'Kniffel', qwixx:'Qwixx', just:'Just One'})[id]}</th>`).join('')}</tr>
+      <tr><th>Spieler</th>${GIDS.map(id => `<th>${({w10:'10.000', pig:'Schwein', rom:'Rommé', kn:'Kniffel', qwixx:'Qwixx', just:'Just One', sud:'Sudoku'})[id]}</th>`).join('')}</tr>
       ${names.map(n => `<tr><td>${esc(n)}</td>${GIDS.map(id => `<td>${cell(n, id)}</td>`).join('')}</tr>`).join('')}
     </table></div>` : '<div class="sub">Noch keine Siege.</div>';
 
@@ -1644,6 +1810,7 @@ function render(fromRemote){
     else if (S.gid === 'kn') html = renderKn();
     else if (S.gid === 'qwixx') html = renderQwixx();
     else if (S.gid === 'just') html = renderJust();
+    else if (S.gid === 'sud') html = renderSud();
     else html = renderRom();
   }
   else if (S.view === 'poker') html = renderPoker();
