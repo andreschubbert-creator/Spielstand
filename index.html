@@ -1733,18 +1733,24 @@ let saarUtt = null; // Verweis halten, sonst löscht der Browser die Ausgabe vor
 function saarSay(text, force){
   // Einstellung live lesen, nicht den Stand beim Spielstart
   if (!force && !(S.cfg && S.cfg.saar && S.cfg.saar.voice)) return;
-  if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) { setMsg('Sprachausgabe wird von diesem Gerät nicht unterstützt.'); return; }
+  // Meldungen nur sichtbar, wenn neu gezeichnet wird (Tipp-Aktionen rufen render nicht selbst auf)
+  const show = (t, warn) => { setMsg(t, warn); if (typeof render === 'function') render(); };
+  if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) { show('Sprachausgabe wird von diesem Browser nicht unterstützt.', true); return; }
   try {
     const ss = window.speechSynthesis;
+    const voices = ss.getVoices() || [];
+    const de = voices.filter(x => /^de/i.test(x.lang));
     const u = new SpeechSynthesisUtterance(text);
     saarUtt = u;
     u.lang = 'de-DE'; u.rate = 0.95; u.volume = 1;
-    const v = (ss.getVoices() || []).find(x => /^de/i.test(x.lang));
-    if (v) u.voice = v;
-    u.onerror = e => { if (e && e.error !== 'interrupted' && e.error !== 'canceled') setMsg('Vorlesen nicht möglich (' + (e.error || 'unbekannt') + ').'); };
+    if (de[0]) u.voice = de[0];
+    u.onstart = () => show('Vorlesen läuft … (Stimmen: ' + voices.length + ', deutsch: ' + de.length + ')');
+    u.onend = () => { if (saarUtt === u) { saarUtt = null; } };
+    u.onerror = e => { if (e && e.error !== 'interrupted' && e.error !== 'canceled') show('Vorlesen nicht möglich (' + (e.error || 'unbekannt') + '). Stimmen: ' + voices.length + ', deutsch: ' + de.length + '.', true); };
     if (ss.speaking || ss.pending) { ss.cancel(); setTimeout(() => { ss.resume(); ss.speak(u); }, 80); }
     else { ss.resume(); ss.speak(u); }
-  } catch (e) { setMsg('Vorlesen nicht möglich.'); }
+    show('Sprachausgabe gestartet … (Stimmen: ' + voices.length + ', deutsch: ' + de.length + ')');
+  } catch (e) { show('Vorlesen nicht möglich: ' + (e && e.message ? e.message : 'unbekannter Fehler') + '.', true); }
 }
 function saarSayQuestion(){
   const g = G(); if (!g || g.over) return;
