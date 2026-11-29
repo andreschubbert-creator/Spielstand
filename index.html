@@ -1729,17 +1729,22 @@ function saarCur(g){ return SAAR_Q[g.qs[g.qi]]; }
 function saarFmt(q, v){ return fmt(v) + (q.u ? ' ' + q.u : ''); }
 function saarAnswerText(q){ return q.t === 'mc' ? q.a : saarFmt(q, q.a); }
 // Sprachausgabe: nur aus einer Tipp-Aktion heraus, damit iPhone und Safari sie zulassen
-function saarSay(text){
-  const g = G(); if (!g || !g.voice) return;
+let saarUtt = null; // Verweis halten, sonst löscht der Browser die Ausgabe vorzeitig
+function saarSay(text, force){
+  // Einstellung live lesen, nicht den Stand beim Spielstart
+  if (!force && !(S.cfg && S.cfg.saar && S.cfg.saar.voice)) return;
+  if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) { setMsg('Sprachausgabe wird von diesem Gerät nicht unterstützt.'); return; }
   try {
-    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return;
-    speechSynthesis.cancel();
+    const ss = window.speechSynthesis;
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'de-DE'; u.rate = 0.95;
-    const v = (speechSynthesis.getVoices() || []).find(x => /^de/i.test(x.lang));
+    saarUtt = u;
+    u.lang = 'de-DE'; u.rate = 0.95; u.volume = 1;
+    const v = (ss.getVoices() || []).find(x => /^de/i.test(x.lang));
     if (v) u.voice = v;
-    speechSynthesis.speak(u);
-  } catch (e) {}
+    u.onerror = e => { if (e && e.error !== 'interrupted' && e.error !== 'canceled') setMsg('Vorlesen nicht möglich (' + (e.error || 'unbekannt') + ').'); };
+    if (ss.speaking || ss.pending) { ss.cancel(); setTimeout(() => { ss.resume(); ss.speak(u); }, 80); }
+    else { ss.resume(); ss.speak(u); }
+  } catch (e) { setMsg('Vorlesen nicht möglich.'); }
 }
 function saarSayQuestion(){
   const g = G(); if (!g || g.over) return;
@@ -1882,6 +1887,7 @@ function renderSetup(id){
     rules = `<div class="hint">Für 2–5 Personen. Die Würfel werden manuell geworfen und hier eingetragen: zwei weiße und vier Farbwürfel. Alle können die weiße Summe ankreuzen; der aktive Spieler kann zusätzlich eine weiße Zahl plus Farbwürfel eintragen. Ohne Eintrag im eigenen Zug gibt es −5 Punkte.</div>`;
   } else if (id === 'saar') {
     rules = `<label class="field check"><input type="checkbox" ${c.voice ? 'checked' : ''} onchange="S.cfg.saar.voice=this.checked;render()"><span>Fragen und Antworten vorlesen</span></label>
+      <button class="btn-small" type="button" onclick="saarSay('Gude, die Vorlesefunktion funktioniert.', true)">Stimme testen</button>
       <label class="field"><span>Anzahl Fragen</span><input type="number" inputmode="numeric" min="4" max="20" value="${c.rounds}" oninput="S.cfg.saar.rounds=Math.min(20,Math.max(4,parseInt(this.value,10)||10))"></label>
       <div class="hint">Mischung aus Wissensfragen und Schätzfragen. Bei Wissensfragen ist nur der Spieler am Zug dran. Bei Schätzfragen gibt die Zahl, die der Lösung am nächsten liegt, den Punkt. Bei falscher Wahl oder über „Antwort anzeigen“ erscheint die richtige Antwort.</div>`;
   } else if (id === 'just') {
