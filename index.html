@@ -365,6 +365,29 @@ function persist(){
   }
 }
 
+// Ergänzt Felder, die beim Übertragen verloren gegangen sein können (leere Listen, null)
+function repairGame(g){
+  if (!g || typeof g !== 'object') return;
+  if (!Array.isArray(g.players)) g.players = [];
+  g.players.forEach(p => {
+    if (!p || typeof p !== 'object') return;
+    if (!Array.isArray(p.hist)) p.hist = [];
+    if (p.last === undefined) p.last = null;
+    if (p.entered === undefined) p.entered = false;
+  });
+  if (g.id === undefined) g.id = Date.now();
+  if (g.gid === 'w10') {
+    if (!Array.isArray(g.entries)) g.entries = [];
+    if (g.trigger === undefined) g.trigger = null;
+    if (g.lastCommit === undefined) g.lastCommit = null;
+    if (typeof g.minOpen !== 'number') g.minOpen = 0;
+    if (typeof g.target !== 'number') g.target = 10000;
+    if (typeof g.turn !== 'number') g.turn = 0;
+  }
+  if (typeof g.cur !== 'number') g.cur = 0;
+  if (typeof g.round !== 'number') g.round = 1;
+}
+
 // Übernimmt gespeicherte Daten; alte Form (nur ein Spiel, Einstellungen oben) wird umgewandelt
 function applyData(saved){
   if (!saved) return;
@@ -384,6 +407,7 @@ function applyData(saved){
   } else if (saved.phase === 'game' && saved.g) {
     S.games.w10 = saved.g;
   }
+  GIDS.forEach(id => { if (S.games[id]) repairGame(S.games[id]); });
   S.wins = saved.wins || [];
   S.archive = saved.archive || [];
   S.journal = saved.journal || [];
@@ -664,6 +688,22 @@ function startGame(id){
 }
 
 // Neues Spiel: aktuelles Spiel ins Archiv, dann Einrichtung desselben Spiels
+// Laufendes Spiel abbrechen: wird ins Archiv gelegt, zählt aber nicht als Sieg
+function cancelGame(){
+  const id = S.gid, g = id && S.games[id];
+  if (!g || g.over) return;
+  if (S.askCancel !== id) { S.askCancel = id; render(); return; }
+  S.archive.push({
+    archivedAt: new Date().toISOString(), gid: id, cancelled: true,
+    players: g.players.map(p => ({ name: p.name, score: p.score })),
+    journal: S.journal.filter(e => (e.g || 'w10') === id)
+  });
+  S.games[id] = null; S.hist[id] = [];
+  S.askCancel = null; S.askNew = false;
+  S.view = 'home'; S.gid = null;
+  setMsg('Spiel abgebrochen. Es zählt nicht als Sieg.');
+  render();
+}
 function newGameTap(){
   if (!S.askNew) { S.askNew = true; render(); return; }
   const id = S.gid;
@@ -1685,6 +1725,7 @@ function renderSettings(){
   items.push(`<button class="rowbtn" onclick="goHome()">Zur Startseite</button>`);
   items.push(`<button class="rowbtn" onclick="go('stats')">Statistik als Diagramm</button>`);
   if (id) items.push(`<button class="rowbtn" onclick="go('journal')">Verlauf anzeigen</button>`);
+  if (id && running) items.push(`<button class="rowbtn ${S.askCancel === id ? 'danger' : ''}" onclick="cancelGame()">${S.askCancel === id ? 'Wirklich abbrechen? Zählt nicht als Sieg.' : 'Spiel abbrechen: ' + esc(GAMES[id].title)}</button>`);
   if (id) items.push(`<button class="rowbtn ${S.askNew ? 'danger' : ''}" onclick="newGameTap()">${S.askNew ? 'Wirklich neues Spiel starten? (' + esc(GAMES[id].title) + ')' : 'Neues Spiel: ' + esc(GAMES[id].title)}</button>`);
   items.push(`<button class="rowbtn ${S.askReset ? 'danger' : ''}" onclick="resetStats()">${S.askReset ? 'Wirklich alle Siege löschen?' : 'Statistik zurücksetzen'}</button>`);
   items.push(`<button class="rowbtn" onclick="exportData()">Daten exportieren (JSON)</button>`);
@@ -1806,6 +1847,7 @@ function render(fromRemote){
   if (S.view === 'game' && !g) S.view = 'home';
   if (S.view === 'setup' && !S.gid) S.view = 'home';
   let html;
+  try {
   if (S.view === 'settings') html = renderSettings();
   else if (S.view === 'stats') html = renderStats();
   else if (S.view === 'journal') html = renderJournal();
@@ -1822,6 +1864,12 @@ function render(fromRemote){
   }
   else if (S.view === 'poker') html = renderPoker();
   else html = renderHome();
+  } catch (e) {
+    console.error('Ansicht konnte nicht gezeichnet werden', e);
+    S.view = 'home'; S.gid = null; S.askNew = false;
+    setMsg('Diese Ansicht konnte nicht geladen werden. Du bist wieder auf der Startseite. Das Spiel bleibt gespeichert.', true);
+    html = renderHome();
+  }
   if (S.view === 'game' && S.plog != null && S.gid === 'w10') html += playerLogHtml();
   // Scroll-Position beibehalten, solange dieselbe Ansicht offen bleibt
   const key = S.view + ':' + S.gid;
@@ -2295,11 +2343,12 @@ function syncValid(){
 }
 function syncBase(){ return S.sync.url + '/rooms/' + S.sync.room; }
 function syncFingerprint(){ const d = snapshot(); delete d.rev; return JSON.stringify(d); }
+function syncAtText(){
+  if (!S.syncAt) return '';
+  return ' Zuletzt synchronisiert um ' + new Date(S.syncAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '.';
+}
 function syncStatusText(){
-  return { off: 'Nicht verbunden. Spiele und Statistik bleiben dann nur auf diesem Gerät.',
-    connecting: 'Verbinde …',
-    on: 'Verbunden. Änderungen erscheinen auf allen Geräten mit diesem Raumcode.',
-    error: 'Verbindung gestört. Es wird automatisch neu versucht.' }[S.sync.state] + (S.sync.err ? ' Letzte Meldung: ' + S.sync.err : '');
+  return { off: 'Nicht verbunden. Spiele und Statistik bleiben dann nur auf diesem Gerät.', connecting: 'Verbinde …', on: 'Verbunden. Änderungen erscheinen auf allen Geräten mit diesem Raumcode.', error: 'Verbindung gestört. Es wird automatisch neu versucht.' }[S.sync.state] + syncAtText() + (S.sync.err ? ' Letzte Meldung: ' + S.sync.err : '');
 }
 function syncUpdateStatus(){ const el = document.getElementById('syncStatus'); if (el) el.textContent = syncStatusText(); }
 function syncFormChange(){
@@ -2319,23 +2368,31 @@ function syncLocalChange(){
 function syncPushNow(){
   clearTimeout(syncTimer); syncTimer = null;
   if (!S.sync.on || !syncValid()) return;
-  const rev = S.rev, data = snapshot();
-  fetch(syncBase() + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev, data }) })
-    .then(r => { if (!r.ok) throw new Error('Speichern abgelehnt (HTTP ' + r.status + '). Prüfe die Firebase-Regeln.'); S.syncRemoteRev = rev; if (S.rev === rev) S.syncDirty = false; S.sync.state = 'on'; S.sync.err = ''; syncUpdateStatus(); })
+  const rev = S.rev, json = JSON.stringify(snapshot());
+  fetch(syncBase() + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev, json }) })
+    .then(r => { if (!r.ok) throw new Error('Speichern abgelehnt (HTTP ' + r.status + '). Prüfe die Firebase-Regeln.'); S.syncRemoteRev = rev; S.syncAt = Date.now(); if (S.rev === rev) S.syncDirty = false; S.sync.state = 'on'; S.sync.err = ''; syncUpdateStatus(); })
     .catch(e => { S.sync.state = 'error'; S.sync.err = String(e.message || e); syncUpdateStatus(); });
 }
 // Regel: Beim Verbinden gilt der Stand im Raum. Danach übernimmt das Gerät fremde Änderungen,
 // solange es selbst nichts Ungesichertes hat. Uhrzeiten der Geräte spielen keine Rolle mehr.
+// Der Stand wird als Text gespeichert: Die Datenbank löscht sonst leere Listen und null-Werte
+// und verändert Listen, was Spiele auf dem zweiten Gerät zum Absturz bringt.
+function syncReadNode(node){
+  if (!node) return null;
+  if (typeof node.json === 'string') { try { return JSON.parse(node.json); } catch (e) { return null; } }
+  return node.data || null; // altes Format
+}
 function syncHandleNode(node){
   if (!S.sync.on) return;
   S.sync.state = 'on'; S.sync.err = '';
-  if (!node || !node.data) { syncPushNow(); syncSeen = true; return; }
+  const data = syncReadNode(node);
+  if (!data) { syncPushNow(); syncSeen = true; return; }
   const remoteRev = node.rev || 0;
   const changedElsewhere = remoteRev !== S.syncRemoteRev;
   if (!syncSeen || (changedElsewhere && !S.syncDirty)) {
     clearTimeout(syncTimer); syncTimer = null;
-    applyData(node.data);
-    S.rev = remoteRev; S.syncRemoteRev = remoteRev; S.syncDirty = false;
+    applyData(data);
+    S.rev = remoteRev; S.syncRemoteRev = remoteRev; S.syncDirty = false; S.syncAt = Date.now();
     S.syncLast = syncFingerprint();
     render(true);
   } else if (S.syncDirty) {
