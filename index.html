@@ -279,6 +279,14 @@ summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:36px;display
 .sudtools{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0}
 .sudtools button[aria-pressed="true"]{outline:2px solid var(--accent)}
 @media (prefers-reduced-motion: reduce){ .sc{transition:none} }
+.balls{display:flex;flex-wrap:wrap;align-items:center;margin:8px 0}
+.ball{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:#fff;color:#111;font-weight:700;margin:3px;font-variant-numeric:tabular-nums;box-shadow:inset 0 -3px 0 rgba(0,0,0,.15)}
+.ball.x{background:#f5c451}
+.lt-draws,.tlist{list-style:none;padding:0;margin:10px 0 0}
+.lt-draws>li,.tlist>li{padding:10px 0;border-top:1px solid rgba(255,255,255,.12)}
+.ticket.won{box-shadow:inset 3px 0 0 #f5c451;padding-left:10px}
+.tmeta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.tbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 </style>
 </head>
 <body>
@@ -367,7 +375,7 @@ function log(text, gid){
 }
 
 function snapshot(){
-  return { rev: S.rev, cfg: S.cfg, games: S.games, wins: S.wins, archive: S.archive, journal: S.journal };
+  return { rev: S.rev, cfg: S.cfg, games: S.games, wins: S.wins, archive: S.archive, journal: S.journal, lotto: S.lotto };
 }
 
 function persist(){
@@ -431,7 +439,9 @@ function applyData(saved){
   S.wins = saved.wins || [];
   S.archive = saved.archive || [];
   S.journal = saved.journal || [];
+  if (saved.lotto && typeof saved.lotto === 'object') S.lotto = saved.lotto;
   S.rev = saved.rev || 0;
+  S.lotto = saved.lotto && typeof saved.lotto === 'object' ? saved.lotto : null;
 }
 
 function loadLocal(){
@@ -1437,7 +1447,7 @@ function renderHome(){
     ${dbWarnHtml()}${msgHtml()}
     ${spotifyHomeControls()}
     ${runningHtml()}
-    <div class="glist">${cards}${pokerCardHtml()}</div>
+    <div class="glist">${cards}${lottoCardHtml()}${pokerCardHtml()}</div>
   </main>`;
 }
 
@@ -2331,6 +2341,7 @@ function render(fromRemote){
     else html = renderRom();
   }
   else if (S.view === 'help') html = renderHelp();
+  else if (S.view === 'lotto') html = renderLotto();
   else if (S.view === 'poker') html = renderPoker();
   else html = renderHome();
   } catch (e) {
@@ -3422,6 +3433,147 @@ function openPoker(){
   render();
   if (S.pokerIn && PK.code && !PK.es) pkConnect().catch(() => {});
 }
+/* ---------- Lotto ---------- */
+const LOTTO = {
+  '649': { title: '6 aus 49', main: { n: 6, min: 1, max: 49, label: 'Zahlen' }, extra: { n: 1, min: 0, max: 9, label: 'Superzahl' } },
+  'ej': { title: 'Eurojackpot', main: { n: 5, min: 1, max: 50, label: 'Zahlen' }, extra: { n: 2, min: 1, max: 10, label: 'Eurozahlen' } }
+};
+function ltDefault(){ return { game: '649', draws: { '649': [], ej: [] }, tickets: [], useFreq: true, filter: 'all' }; }
+function lt(){
+  if (!S.lotto || typeof S.lotto !== 'object') S.lotto = ltDefault();
+  const l = S.lotto;
+  if (!LOTTO[l.game]) l.game = '649';
+  if (!l.draws || typeof l.draws !== 'object') l.draws = {};
+  ['649', 'ej'].forEach(k => { if (!Array.isArray(l.draws[k])) l.draws[k] = []; });
+  if (!Array.isArray(l.tickets)) l.tickets = [];
+  if (typeof l.useFreq !== 'boolean') l.useFreq = true;
+  if (!l.filter) l.filter = 'all';
+  return l;
+}
+function ltRange(a, b){ const r = []; for (let i = a; i <= b; i++) r.push(i); return r; }
+function ltFreq(gk){
+  const m = {}, x = {};
+  lt().draws[gk].forEach(d => {
+    d.main.forEach(n => { m[n] = (m[n] || 0) + 1; });
+    d.extra.forEach(n => { x[n] = (x[n] || 0) + 1; });
+  });
+  return { m, x };
+}
+// Ziehung ohne Zurücklegen. Gewichtet: jede Zahl zählt 1 + Anzahl ihrer Treffer in den eingetragenen Ziehungen
+function ltPick(pool, k, counts, weighted){
+  const items = pool.map(n => ({ n, w: weighted ? 1 + (counts[n] || 0) : 1 }));
+  const out = [];
+  while (out.length < k && items.length) {
+    const total = items.reduce((a, b) => a + b.w, 0);
+    let r = Math.random() * total, idx = items.length - 1;
+    for (let i = 0; i < items.length; i++) { r -= items[i].w; if (r < 0) { idx = i; break; } }
+    out.push(items[idx].n); items.splice(idx, 1);
+  }
+  return out.sort((a, b) => a - b);
+}
+function ltGenerate(){
+  const l = lt(), def = LOTTO[l.game], f = ltFreq(l.game);
+  const main = ltPick(ltRange(def.main.min, def.main.max), def.main.n, f.m, l.useFreq);
+  const extra = ltPick(ltRange(def.extra.min, def.extra.max), def.extra.n, f.x, l.useFreq);
+  l.tickets.unshift({ id: Date.now(), game: l.game, date: new Date().toISOString(), main, extra, won: false });
+  if (l.tickets.length > 300) l.tickets.length = 300;
+  setMsg(`Tipp erzeugt (${def.title}): ${main.join(', ')} · ${def.extra.label} ${extra.join(', ')}`);
+  render();
+}
+function ltParse(s){ return String(s || '').split(/[^0-9]+/).filter(x => x !== '').map(Number); }
+function ltValid(list, spec){
+  return list.length === spec.n && new Set(list).size === list.length && list.every(n => n >= spec.min && n <= spec.max);
+}
+function ltAddDraw(){
+  const l = lt(), def = LOTTO[l.game];
+  const mEl = document.getElementById('ltMain'), xEl = document.getElementById('ltExtra');
+  const m = ltParse(mEl && mEl.value), x = ltParse(xEl && xEl.value);
+  if (!ltValid(m, def.main)) { setMsg(`Bitte ${def.main.n} verschiedene Zahlen von ${def.main.min} bis ${def.main.max} eingeben.`, true); render(); return; }
+  if (!ltValid(x, def.extra)) { setMsg(`${def.extra.label}: bitte ${def.extra.n} verschiedene Zahl(en) von ${def.extra.min} bis ${def.extra.max} eingeben.`, true); render(); return; }
+  l.draws[l.game].unshift({ date: dayKey(), main: m.sort((a, b) => a - b), extra: x.sort((a, b) => a - b) });
+  setMsg('Ziehung gespeichert. Sie fließt ab jetzt in die Gewichtung ein.');
+  render();
+}
+function ltDelDraw(i){ const l = lt(); l.draws[l.game].splice(i, 1); setMsg('Ziehung gelöscht.'); render(); }
+function ltSetGame(k){ if (!LOTTO[k]) return; lt().game = k; setMsg(''); render(); }
+function ltSetFreq(v){ lt().useFreq = !!v; setMsg(''); render(); }
+function ltFilter(f){ lt().filter = f; render(); }
+function ltToggleWon(id){ const t = lt().tickets.find(x => x.id === id); if (t) t.won = !t.won; render(); }
+function ltDelTicket(id){ const l = lt(); l.tickets = l.tickets.filter(x => x.id !== id); setMsg('Tipp gelöscht.'); render(); }
+function ltHits(t){
+  const d = lt().draws[t.game] && lt().draws[t.game][0];
+  if (!d) return null;
+  return { m: t.main.filter(n => d.main.includes(n)).length, x: t.extra.filter(n => d.extra.includes(n)).length };
+}
+function ltBalls(list, extra){ return list.map(n => `<span class="ball${extra ? ' x' : ''}">${n}</span>`).join(''); }
+function ltTicketHtml(t){
+  const def = LOTTO[t.game], h = ltHits(t);
+  const hitTxt = h
+    ? `Letzte Ziehung: ${h.m} von ${def.main.n} richtig, ${h.x} von ${def.extra.n} ${def.extra.label.toLowerCase()}`
+    : 'Noch keine Ziehung eingetragen';
+  return `<li class="ticket${t.won ? ' won' : ''}">
+    <div class="tmeta"><b>${def.title}</b><span class="sub">${fmtTime(t.date)}</span></div>
+    <div class="balls">${ltBalls(t.main)}${ltBalls(t.extra, true)}</div>
+    <div class="sub">${esc(hitTxt)}</div>
+    <div class="tbtns">
+      <button class="btn-small" aria-pressed="${t.won}" onclick="ltToggleWon(${t.id})">${t.won ? '★ Gewinn markiert' : 'Als Gewinn markieren'}</button>
+      <button class="btn-small" onclick="ltDelTicket(${t.id})" aria-label="Tipp löschen">Löschen</button>
+    </div>
+  </li>`;
+}
+function renderLotto(){
+  const l = lt(), gk = l.game, def = LOTTO[gk], f = ltFreq(gk);
+  const draws = l.draws[gk];
+  const top = Object.keys(f.m).map(Number).sort((a, b) => (f.m[b] - f.m[a]) || (a - b)).slice(0, 6);
+  const last = l.tickets.find(t => t.game === gk);
+  const shown = l.tickets.filter(t => l.filter === 'all' ? true : (l.filter === 'won' ? t.won : t.game === l.filter));
+  const won = l.tickets.filter(t => t.won).length;
+  const games = Object.keys(LOTTO).map(k => `<button aria-pressed="${gk === k}" onclick="ltSetGame('${k}')">${LOTTO[k].title}</button>`).join('');
+  const filters = [['all', 'Alle'], ['won', 'Gewinne'], ['649', '6 aus 49'], ['ej', 'Eurojackpot']]
+    .map(([k, t]) => `<button class="chipbtn" aria-pressed="${l.filter === k}" onclick="ltFilter('${k}')">${t}</button>`).join('');
+  const drawList = draws.slice(0, 10).map((d, i) => `<li><div class="balls">${ltBalls(d.main)}${ltBalls(d.extra, true)}</div>
+      <div class="sub">${fmtDay(d.date)} <button class="btn-small" onclick="ltDelDraw(${i})" aria-label="Ziehung löschen">Löschen</button></div></li>`).join('');
+  const topTxt = draws.length
+    ? 'Am häufigsten in deinen Ziehungen: ' + top.map(n => `${n} (${f.m[n]}×)`).join(', ')
+    : 'Trage unten Ziehungen ein, dann wirkt die Gewichtung.';
+  return `${header('Lotto', 'Zahlen erzeugen und Tipps merken', '<button class="btn-small" onclick="goHome()">← Start</button>')}
+  <main>
+    ${dbWarnHtml()}${msgHtml()}
+    <div class="seg" role="group" aria-label="Lotterie">${games}</div>
+    <section class="card"><h2>${def.title}</h2>
+      <div class="hint">Ein Tipp: ${def.main.n} Zahlen von ${def.main.min} bis ${def.main.max} und ${def.extra.n} ${def.extra.label} ${def.extra.min}–${def.extra.max}.</div>
+      ${last ? `<div class="balls">${ltBalls(last.main)}${ltBalls(last.extra, true)}</div>` : '<div class="sub">Noch kein Tipp in dieser Lotterie.</div>'}
+      <button class="btn-primary big" onclick="ltGenerate()">Zahlen erzeugen</button>
+    </section>
+    <section class="card"><h2>Gewichtung</h2>
+      <div class="seg" role="group" aria-label="Gewichtung">
+        <button aria-pressed="${l.useFreq}" onclick="ltSetFreq(true)">Häufige Zahlen stärker</button>
+        <button aria-pressed="${!l.useFreq}" onclick="ltSetFreq(false)">Alle gleich</button>
+      </div>
+      <div class="hint">${topTxt}</div>
+      <div class="hint"><b>Ehrlicher Hinweis:</b> Jede Zahl hat bei einer echten Ziehung dieselbe Chance. Frühere Ziehungen ändern die Gewinnwahrscheinlichkeit nicht. Die Gewichtung wirkt nur auf die Zufallsauswahl in dieser App, und zwar mit den Ziehungen, die du selbst einträgst. Es werden keine Ziehungsdaten aus dem Netz geladen.</div>
+    </section>
+    <section class="card"><h2>Ziehung eintragen</h2>
+      <label class="hint" for="ltMain">${def.main.label} (${def.main.n})</label>
+      <input id="ltMain" inputmode="numeric" autocomplete="off" placeholder="z. B. 3 12 19 27 41 48">
+      <label class="hint" for="ltExtra">${def.extra.label} (${def.extra.n})</label>
+      <input id="ltExtra" inputmode="numeric" autocomplete="off" placeholder="${def.extra.n === 1 ? 'z. B. 7' : 'z. B. 2 9'}">
+      <button class="btn-small" onclick="ltAddDraw()">Ziehung speichern</button>
+      <ol class="lt-draws">${drawList || '<li class="sub">Noch keine Ziehungen.</li>'}</ol>
+    </section>
+    <section class="card"><h2>Tipps (${shown.length})</h2>
+      <div class="chips" role="group" aria-label="Filter">${filters}</div>
+      ${won ? `<div class="hint">Markierte Gewinne insgesamt: ${won}</div>` : ''}
+      <ol class="tlist">${shown.map(ltTicketHtml).join('') || '<li class="sub">Noch keine Tipps.</li>'}</ol>
+    </section>
+  </main>`;
+}
+function openLotto(){ go('lotto'); }
+function lottoCardHtml(){
+  const n = lt().tickets.length;
+  return `<button class="gcard" onclick="openLotto()"><span class="gicon" aria-hidden="true">🎱</span><span class="gtext"><b>Lotto</b><span>6 aus 49 und Eurojackpot. Zahlen erzeugen, Ziehungen merken, Gewinntipps markieren.</span></span><span class="gtag${n ? ' live' : ''}">${n ? n + ' Tipps' : 'neu'}</span></button>`;
+}
+
 function pokerCardHtml(){
   return `<button class="gcard" onclick="openPoker()"><span class="gicon" aria-hidden="true">♠</span><span class="gtext"><b>Poker</b><span>Texas Hold'em am Tisch. Ein Dealer, Blinds 10/20, Zug wird auf jedem Gerät angezeigt.</span></span><span class="gtag${S.pokerIn ? ' live' : ''}">${S.pokerIn ? 'am Tisch' : 'neu'}</span></button>`;
 }
